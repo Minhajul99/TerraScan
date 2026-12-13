@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+dist/
+build/
+coverage/
+*.log
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Data and rasters (tracked with DVC, not git)
+data/
+*.tif
+*.tiff
+*.nc
+*.zarr/
+
+# ML artifacts
+mlruns/
+mlartifacts/
+checkpoints/
+*.pt
+*.pth
+*.onnx
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
