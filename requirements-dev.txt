@@ -1,0 +1,12 @@
+# TerraScan development tools: tests, lint, type checks, security audit.
+#
+#   pip install -r requirements-dev.txt
+
+-r requirements.txt
+
+pytest~=9.2
+pytest-cov~=7.1
+ruff~=0.17
+mypy~=2.4
+pre-commit~=4.7
+pip-audit~=2.10
