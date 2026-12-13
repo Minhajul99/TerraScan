@@ -1,0 +1,25 @@
+# Conda environment for TerraScan local development.
+#
+# Create:   conda env create -f environment.yml
+# Update:   conda env update -f environment.yml --prune
+# Activate: conda activate terrascan
+#
+# You can also use any existing conda env that matches this spec
+# (Python 3.13 + the conda-forge packages below). Rename `name:` or
+# install into your env with: conda env update -n <your-env> -f environment.yml
+#
+# Geospatial C libraries come from conda-forge because GDAL is hard to
+# install with pip on Windows. All other Python packages are installed
+# with pip after the env exists:
+#   pip install -r requirements-dev.txt   # runtime + dev tools
+#   pip install -r requirements-ml.txt    # add for model training
+name: terrascan
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - pip
+  - gdal
+  - rasterio
+  - pyproj
+  - shapely
