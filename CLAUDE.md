@@ -43,7 +43,7 @@ docs/                 spec, plan, tasks, adr/, reviews/
 
 ## Stack
 
-- Python 3.12, `uv`, FastAPI, SQLAlchemy + Alembic, PostgreSQL 16 + PostGIS
+- Python 3.13 in a conda env defined by [environment.yml](environment.yml). FastAPI, SQLAlchemy + Alembic, PostgreSQL 16 + PostGIS
 - Geospatial: rasterio, GDAL, pystac-client, planetary-computer, odc-stac, shapely, pyproj
 - ML: PyTorch, segmentation_models_pytorch, scikit-learn, ONNX Runtime, MLflow, DVC
 - Frontend: React, TypeScript (strict), Vite, MapLibre GL, Recharts
@@ -51,13 +51,28 @@ docs/                 spec, plan, tasks, adr/, reviews/
 
 ## Commands
 
+Local development uses a conda env with Python 3.13, defined in [environment.yml](environment.yml).
+
+- Geospatial C libraries (GDAL, rasterio, pyproj, shapely) come from conda-forge, because GDAL is painful to install with pip on Windows.
+- All other Python packages are installed with pip from the requirements files:
+  - `requirements.txt`: runtime (API, workers)
+  - `requirements-dev.txt`: runtime + tests, lint, audit
+  - `requirements-ml.txt`: runtime + training (torch, MLflow, DVC, notebooks)
+- `pyproject.toml` (T-0.1) holds the package and tool config (ruff, mypy, pytest), not dependencies.
+- Any existing conda env that matches `environment.yml` works. Don't create a second env if the developer already has one that matches.
+- CI and Docker images use Python 3.13 with pip, so they match.
+- When you add a conda-level dependency, add it to `environment.yml`. When you add a Python package, add it to the matching requirements file with a `~=` range.
+
 Not set up yet. Add the real commands here as each tool lands (T-0.1, T-0.3, T-7.1). Expected:
 
 ```
-uv sync
-uv run pytest
-uv run ruff check . && uv run ruff format .
-uv run mypy terrascan
+conda env create -f environment.yml   # once (or reuse a matching env)
+conda activate terrascan
+pip install -r requirements-dev.txt   # add requirements-ml.txt for training
+pip install -e .                      # once pyproject.toml exists
+pytest
+ruff check . && ruff format .
+mypy terrascan
 docker compose up -d
 ```
 
