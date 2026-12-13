@@ -1,0 +1,54 @@
+# TerraScan runtime dependencies (API + workers).
+#
+# Install into a conda env created from environment.yml:
+#   pip install -r requirements.txt
+#
+# Versions use "~=" (compatible release): at least this version, below the
+# next major. Exact pins for CI and Docker go in requirements-lock.txt
+# (generated with `pip freeze` once the project is set up, task T-0.1).
+#
+# GDAL, rasterio, pyproj and shapely are installed by conda (environment.yml).
+# They are listed here too so pip-only installs (Docker, CI) work; pip leaves
+# the conda versions alone when they already satisfy these ranges.
+
+# Core data
+numpy~=2.5
+pandas~=3.1
+xarray>=2026.12  # calendar versioning, so no major cap
+
+# Geospatial
+rasterio~=1.5
+pyproj~=3.8
+shapely~=2.2
+geopandas~=1.2
+
+# Satellite data access (STAC, Planetary Computer)
+pystac-client~=0.9
+planetary-computer~=1.0
+odc-stac~=0.5
+
+# API
+fastapi~=0.168
+uvicorn[standard]~=0.56
+pydantic~=2.14
+pydantic-settings~=2.16
+sse-starlette~=3.8
+pyjwt[crypto]~=2.15
+httpx~=0.29
+
+# Database
+sqlalchemy~=2.1
+alembic~=1.20
+psycopg[binary]~=3.3
+geoalchemy2~=0.21
+
+# Model serving (CPU)
+onnxruntime~=1.32
+scikit-learn~=1.10
+
+# Azure
+azure-identity~=1.27
+azure-storage-blob~=12.31
+
+# Observability
+opentelemetry-sdk~=1.46
