@@ -7,8 +7,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M0 Foundations
 
-- [ ] **T-0.1** Python project: `uv`, Python 3.12, `pyproject.toml`, `ruff`, `mypy`, `pytest`, `pre-commit`.
-  Done: `uv run pytest` and `pre-commit run --all-files` pass.
+- [ ] **T-0.1** Python project: a conda env from `environment.yml` (Python 3.13, GDAL, rasterio, pyproj and shapely from conda-forge), the requirements files (`requirements.txt`, `-dev`, `-ml`), and `pyproject.toml` (`requires-python >=3.13`) for package and tool config. Pin exact versions in `requirements-lock.txt` so CI and Docker match.
+  Done: from a fresh clone, `conda env create -f environment.yml`, `pip install -r requirements-dev.txt`, then `pytest` and `pre-commit run --all-files` pass.
 - [ ] **T-0.2** Package layout as in `CLAUDE.md` (empty modules).
   Done: imports work. Depends: T-0.1.
 - [ ] **T-0.3** `docker-compose.yml` with `postgis/postgis:16-3.4` and a healthcheck.
