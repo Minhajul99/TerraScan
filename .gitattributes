@@ -1,0 +1,10 @@
+# Normalise line endings to LF in the repo, whatever the OS.
+* text=auto eol=lf
+
+# Binary files
+*.pdf binary
+*.png binary
+*.jpg binary
+*.tif binary
+*.tiff binary
+*.onnx binary
