@@ -1,32 +1,42 @@
 # TerraScan
 
-A web platform for satellite land use change detection with deep learning and GIS.
+Rapid post-wildfire damage and recovery mapping with satellite data and deep learning.
 
-A user draws an area on a map, picks two date windows, and gets a land class map, a change map, and change statistics. A U-Net segmentation model classifies each Sentinel-2 pixel into land classes, including burned areas. Change is found by comparing the two class maps. Large areas are split into tiles on a fixed grid and processed in parallel.
+After a wildfire, communities and agencies need to know quickly what burned and which buildings and roads were affected, often while smoke and danger still block ground checks. TerraScan gives a fast first estimate from satellite data:
 
-The first use case is Newfoundland and Labrador: wildfire burn scars, forest loss, and coastal change.
+- **Burn severity** (unburned, low, moderate, high) from Sentinel-2 optical images, using a U-Net.
+- **Early burned area** from Sentinel-1 radar, which sees through smoke and cloud.
+- **Exposure:** buildings and roads inside the burned area, reported as "likely affected".
+- **Recovery:** vegetation regrowth in the burned area over the following years.
+
+Models are trained on wildfires across Canada and tested on held-out fires in Newfoundland and Labrador. The 2025 Kingston fire is the case study.
+
+TerraScan is a decision-support prototype. It does not replace official damage assessments. At 10 m resolution it can show that a building lies in a severely burned area, but it cannot confirm that a single building was destroyed.
 
 ## Status
 
-Early planning. No code yet.
+Early planning. No application code yet.
 
 ## Documents
 
 - [Project proposal](docs/terrascan_proposal.pdf)
+- [Specification](docs/spec.md)
+- [Delivery plan](docs/plan.md)
+- [Task list](docs/tasks.md)
 
 ## Planned stack
 
 | Area | Technology |
 |------|------------|
-| Frontend | React, TypeScript, MapLibre or Leaflet |
+| Frontend | React, TypeScript, MapLibre GL, Recharts |
 | Backend | FastAPI (Python) |
 | Database | PostgreSQL + PostGIS (also job queue and tile cache) |
 | Geospatial | GDAL, Rasterio, STAC API, TiTiler, COG |
 | ML | PyTorch, Segmentation Models PyTorch, scikit-learn, ONNX Runtime |
 | MLOps | DVC, MLflow |
-| Cloud | Azure Container Apps, Static Web Apps, Blob Storage |
-| DevOps | Docker, Terraform, GitHub Actions |
+| Cloud | Azure Container Apps, Static Web Apps, Database for PostgreSQL, Blob Storage, Entra External ID |
+| DevOps | Docker, Terraform, GitHub Actions, GitHub Container Registry |
 
 ## Data sources
 
-Sentinel-2 L2A (via Microsoft Planetary Computer), ESA WorldCover, Land Cover of Canada, OSCD, Canadian National Fire Database, EuroSAT, OpenStreetMap. Each source has its own licence; attribution will be listed on a credits page in the app.
+Sentinel-2 L2A and Sentinel-1 (via Microsoft Planetary Computer), National Burned Area Composite (NBAC), Canadian National Fire Database (CNFDB), ESA WorldCover, OpenStreetMap, and Microsoft Canadian Building Footprints. Each source has its own licence; attribution will be listed on a credits page in the app.
