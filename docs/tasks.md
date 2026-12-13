@@ -1,0 +1,161 @@
+# TerraScan Task List
+
+Status: Draft v0.2 (2026-12-13), for proposal v2.
+Related: [spec.md](spec.md), [plan.md](plan.md)
+
+Each task has an ID, a done condition and its dependencies. Tick the box when the done condition is met. Tasks can be copied into GitHub Issues with the ID in the title.
+
+## M0 Foundations
+
+- [ ] **T-0.1** Python project: `uv`, Python 3.12, `pyproject.toml`, `ruff`, `mypy`, `pytest`, `pre-commit`.
+  Done: `uv run pytest` and `pre-commit run --all-files` pass.
+- [ ] **T-0.2** Package layout as in `CLAUDE.md` (empty modules).
+  Done: imports work. Depends: T-0.1.
+- [ ] **T-0.3** `docker-compose.yml` with `postgis/postgis:16-3.4` and a healthcheck.
+  Done: `SELECT postgis_version()` works.
+- [ ] **T-0.4** CI workflow: lint, type check and tests on every PR. Depends: T-0.1.
+- [ ] **T-0.5** ADR template and ADRs from proposal Table VI (sensors, training area, test area, wording, compute, queue/cache, serving, status).
+- [ ] **T-0.6** Grid module: UTM zone from centroid, tile ID ↔ bounds, tiles covering a polygon. ADR for the grid and CRS (spec §4).
+  Done: unit tests for the round trip, a zone-edge polygon and the 120-tile cap. Depends: T-0.2.
+- [ ] **T-0.7** ADRs for the severity classes and label rule (spec §6.3) and for the splits (spec §6.4).
+- [ ] **T-0.8** Canada boundary (StatCan) + 5 km buffer and NL boundary in `config/region/`, with the source and licence noted.
+- [x] **T-0.9a** `gitleaks` CI workflow (`.github/workflows/gitleaks.yml`).
+- [ ] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
+  Done: a fake key is blocked locally.
+- [ ] **T-0.10** Dependabot (pip, npm, actions, docker). Actions pinned to SHA. Minimal `permissions:`. Depends: T-0.4.
+- [ ] **T-0.11** Security baseline ADR (spec §15).
+
+## M1 Data spike (Kingston first)
+
+- [ ] **T-1.1** Notebook: STAC search for `sentinel-2-l2a` and `sentinel-1-rtc` over the Kingston 2025 area, from Jun 2025 to Sep 2026.
+  Done: scene tables with dates and cloud cover.
+- [ ] **T-1.2** S2 composite: harmonise, SCL mask, median, obs count. Pre, initial post and extended windows.
+  Done: true-colour PNGs look clean.
+- [ ] **T-1.3** Kingston dNBR (initial and extended) and severity classes. Compare with the CNFDB/NBAC perimeter.
+  Done: maps and histograms in `docs/reviews/M1.md`.
+- [ ] **T-1.4** Smoke-suspect mask on Kingston post-fire scenes. Tune the thresholds (spec Q4).
+- [ ] **T-1.5** S1 RTC: orbit selection, pre/post composites, VH log ratio over Kingston.
+  Done: the burn area is visible in the log ratio. Coverage and latency (first scene after fire start) recorded (spec Q3).
+- [ ] **T-1.6** Repeat T-1.3 and T-1.5 quickly on 2 other fires (1 NL, 1 outside NL).
+- [ ] **T-1.7** Time one tile end to end (S2 + S1, pre + post, with halo), 10 tiles, p50/p90. Gate G1 decided.
+- [ ] **T-1.8** Move the composite code into `terrascan/pipeline/` (`s2.py`, `s1.py`, `indices.py`, `ImageSource` interface) with golden-file tests on small fixtures. Depends: T-1.2, T-1.5.
+
+## M2 Dataset
+
+- [ ] **T-2.1** Fire catalogue: load NBAC + CNFDB into `fires`, with ecozone, area and dates.
+- [ ] **T-2.2** Fire selection script (spec §6.2) with clear-composite checks.
+  Done: list of fires with reasons for each one dropped.
+- [ ] **T-2.3** Label builder: extended dNBR classes inside NBAC, unburned ring, ignore rules, radar labels.
+  Done: unit tests on a synthetic raster cover every rule. Depends: T-1.8.
+- [ ] **T-2.4** Chip exporter: optical 25-channel and radar 6-channel inputs, plus labels, per tile, for each selected fire.
+- [ ] **T-2.5** Splits: NL test, 15% validation by fire and ecozone, 10 km exclusion buffer. Frozen in `config/splits.toml`.
+  Done: a test asserts no fire or tile appears in two splits, and no non-NL tile is within 10 km of an NL fire.
+- [ ] **T-2.6** DVC init, Azure Blob remote, push.
+  Done: a fresh clone + `dvc pull` gives identical data.
+- [ ] **T-2.7** Dataset report: fires and pixels per class per split. Gate G2 decided.
+- [ ] **T-2.8** Normalisation stats from train only.
+
+## M3 Baselines
+
+- [ ] **T-3.1** MLflow tracking (local file store).
+- [ ] **T-3.2** Metrics module: mIoU, per-class IoU, F1, confusion matrix, ignore handling.
+  Done: unit tests on hand-computed cases.
+- [ ] **T-3.3** Baseline 1: initial dNBR thresholds, evaluated on NL test fires.
+- [ ] **T-3.4** Baseline 2: Random Forest on the 25 features.
+- [ ] **T-3.5** Radar baseline: VH log-ratio threshold, tuned on validation.
+- [ ] **T-3.6** Hand-check 300 label pixels on 3 NL fires (spec §9.2).
+
+## M4 Models
+
+- [ ] **T-4.1** PyTorch datasets with paired pre/post augmentation.
+- [ ] **T-4.2** Optical U-Net training script (Colab/Kaggle). One full run logged.
+- [ ] **T-4.3** Optical sweep, max 10 runs.
+- [ ] **T-4.4** Radar U-Net training and a short sweep.
+- [ ] **T-4.5** Test-set evaluation on NL fires for all models. Gates G3 and G4 decided.
+- [ ] **T-4.6** ONNX export, parity test and sha256 file for both models.
+- [ ] **T-4.7** Model cards (data, metrics, known limits, NBAC independence caveat).
+- [ ] **T-4.8** 50-tile regression set (validation fires) and the CI model gate.
+
+## M5 Pipeline (local)
+
+- [ ] **T-5.1** Alembic and the schema (spec §11), with GiST indexes and the DB roles (`terrascan_migrate`, `terrascan_api`, `terrascan_worker`).
+- [ ] **T-5.2** FastAPI skeleton: settings, health/ready, error shape, OpenAPI.
+- [ ] **T-5.3** Auth: JWT validation (local test issuer), owner-scoped queries, UUIDs, and a startup guard against `AUTH_DISABLED` outside local.
+- [ ] **T-5.4** Polygon validation and `/windows/suggest` with the season rule and previous-year shift.
+  Done: unit tests for every error code and season edge case.
+- [ ] **T-5.5** `/fires` endpoint (bbox and year filter).
+- [ ] **T-5.6** `POST /jobs`: tiling, cache lookup, queue rows.
+- [ ] **T-5.7** Worker: SKIP LOCKED claim, lease, reaper, retry, dead-letter.
+  Done: an integration test kills a worker mid-task, and the task completes elsewhere.
+- [ ] **T-5.8** Tile processor: composites (with cache and the freshness rule), smoke mask, both models via ONNX with halo, best-available layer.
+  Start with the dNBR stand-in model.
+- [ ] **T-5.9** Model loading with the sha256 check. `torch.load(weights_only=True)` wherever torch is used.
+- [ ] **T-5.10** Merge: mosaic, uncertainty, `severity_stats`, newest-image dates.
+  Done: golden test on a 4-tile job.
+- [ ] **T-5.11** Status endpoints, `/severity`, `/layers`, SSE `/events`.
+- [ ] **T-5.12** TiTiler in Compose, internal network only, behind the owner-checked layer proxy.
+  Done: no host port, and only fixed blob paths are passed.
+- [ ] **T-5.13** Rate and daily limits.
+- [ ] **T-5.14** API hardening: body limit, strict CORS, safe errors, log redaction.
+- [ ] **T-5.15** IDOR test suite for every owned route.
+- [ ] **T-5.16** Structured logs and OpenTelemetry (console exporter).
+- [ ] **T-5.17** End to end: a 100 km² Kingston job in Compose, cold then warm. Timings recorded.
+- [ ] **T-5.18** Send the practitioner feedback request (spec Q6).
+
+## M6 Exposure + recovery
+
+- [ ] **T-6.1** Asset loader: OSM NL buildings and roads (Geofabrik), Microsoft Canadian Building Footprints for NL, dedupe rule, source dates.
+  Done: counts per source logged. Re-running the load is idempotent.
+- [ ] **T-6.2** Polygonise the best-available layer into `severity_polygons`.
+- [ ] **T-6.3** Exposure join: buffered buildings with max class, road km per class, `affected_assets`.
+  Done: unit test on a synthetic severity raster and hand-made footprints.
+- [ ] **T-6.4** `/jobs/{id}/assets` with counts, km and GeoJSON. Owner-only, no personal data.
+- [ ] **T-6.5** Kingston building count vs the official ~200, by source, written up in `docs/reviews/kingston.md`.
+- [ ] **T-6.6** Recovery job type: (tile, year) tasks, summer composites, per-class means, control ring, recovery index.
+- [ ] **T-6.7** `POST/GET /jobs/{id}/recovery`.
+- [ ] **T-6.8** Wording test: no "destroyed" or "damaged" for buildings in the API schema or UI strings.
+
+## M7 Frontend
+
+- [ ] **T-7.1** Vite + React + TypeScript (strict) + MapLibre GL. ESLint, Jest.
+- [ ] **T-7.2** Fire picker (from `/fires`) and polygon draw with area and region checks.
+- [ ] **T-7.3** Window picker with suggestions, season warning and previous-year shift.
+- [ ] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
+- [ ] **T-7.5** Layers: before/after true colour, severity, radar, best-available, source. Swipe slider. Newest image dates.
+- [ ] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer.
+- [ ] **T-7.7** Recovery chart (per class, with the control line).
+- [ ] **T-7.8** Grad-CAM overlay (explain worker, `POST /jobs/{id}/explain`).
+- [ ] **T-7.9** Credits and privacy page: all data licences (ODbL for OSM and Microsoft).
+- [ ] **T-7.10** Security headers in `staticwebapp.config.json`.
+- [ ] **T-7.11** Playwright test of the main flow against Compose.
+
+## M8 Cloud
+
+- [ ] **T-8.1** Terraform: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Remote state in a private, versioned Blob.
+- [ ] **T-8.2** Images built in CI and pushed to GHCR.
+- [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), titiler (internal), explain (internal).
+- [ ] **T-8.4** Entra External ID setup and JWT config.
+- [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
+- [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
+- [ ] **T-8.7** Network: no public DB, TLS enforced, internal-only ingress for TiTiler, MLflow and explain. OpenAPI docs off.
+  Done: the Terraform plan review confirms it.
+- [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
+
+## M9 Evaluation + hardening
+
+- [ ] **T-9.1** Kingston case study: severity, radar early estimate, buildings vs the official count, time to first estimate.
+- [ ] **T-9.2** Time-to-first-estimate table for all NL test fires, radar vs optical.
+- [ ] **T-9.3** Recovery results for 2+ NL fires.
+- [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
+- [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
+- [ ] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
+- [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
+- [ ] **T-9.8** Reproducibility audit of 3 results.
+- [ ] **T-9.9** Practitioner feedback written up, with changes decided.
+
+## M10 Deliverables
+
+- [ ] **T-10.1** Evaluation report: model metrics, baselines, label check, Kingston case study, time to first estimate, limits.
+- [ ] **T-10.2** README with the architecture diagram, setup and a live link.
+- [ ] **T-10.3** 3–5 minute demo video.
+- [ ] **T-10.4** Final ADR review.
