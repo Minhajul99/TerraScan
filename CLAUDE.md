@@ -60,21 +60,31 @@ Local development uses a conda env with Python 3.13, defined in [environment.yml
   - `requirements-ml.txt`: runtime + training (torch, MLflow, DVC, notebooks)
 - `pyproject.toml` (T-0.1) holds the package and tool config (ruff, mypy, pytest), not dependencies.
 - Any existing conda env that matches `environment.yml` works. Don't create a second env if the developer already has one that matches.
-- CI and Docker images use Python 3.13 with pip, so they match.
+- CI and Docker images use Python 3.13 with pip, installing from the Linux-generated locks: `requirements-lock.txt` (images) and `requirements-dev-lock.txt` (CI). Regenerate a lock whenever its source requirements file changes. The command is in each lock file's header.
 - When you add a conda-level dependency, add it to `environment.yml`. When you add a Python package, add it to the matching requirements file with a `~=` range.
 
-Not set up yet. Add the real commands here as each tool lands (T-0.1, T-0.3, T-7.1). Expected:
+Setup (once per clone):
 
 ```
-conda env create -f environment.yml   # once (or reuse a matching env)
+conda env create -f environment.yml   # or reuse a matching env
 conda activate terrascan
 pip install -r requirements-dev.txt   # add requirements-ml.txt for training
-pip install -e .                      # once pyproject.toml exists
-pytest
-ruff check . && ruff format .
-mypy terrascan
-docker compose up -d
+pip install -e .
+pre-commit install
 ```
+
+Daily:
+
+```
+pytest                       # tests
+ruff check . && ruff format .
+mypy                         # strict, on terrascan/ (config in pyproject.toml)
+pre-commit run --all-files   # all hooks: whitespace, yaml/toml, gitleaks, ruff, mypy
+```
+
+`pre-commit run --all-files` only checks files git knows about. Use `git add -N <file>` for new files first.
+
+Still to come: `docker compose up -d` (T-0.3) and the frontend commands (T-7.1).
 
 ## Invariants (do not break)
 
