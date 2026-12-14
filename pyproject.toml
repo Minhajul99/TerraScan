@@ -47,7 +47,8 @@ files = ["terrascan"]
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+# importlib mode: test files in different folders may share a name.
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
 markers = [
   "integration: needs Docker Compose services (PostGIS)",
   "network: calls external services; never used in unit tests",
