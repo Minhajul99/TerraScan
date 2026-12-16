@@ -1,0 +1,142 @@
+# CI: the same checks as your laptop, run by GitHub on every push and PR.
+# Three jobs run in parallel: lint, test, audit.
+
+name: CI
+
+# --- When it runs -----------------------------------------------------------
+on:
+  push:
+    branches: [main]      # every push to main
+  pull_request:           # every PR, from any branch
+  workflow_dispatch:      # "Run workflow" button in the Actions tab
+
+# --- What the job's token may do ---------------------------------------------
+# Least privilege (spec §15.8): read the code, nothing else.
+permissions:
+  contents: read
+
+# --- Don't waste runs ---------------------------------------------------------
+# A new push to the same branch cancels the older, still-running CI.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Shared by every job.
+env:
+  PYTHON_VERSION: "3.13"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  # ===========================================================================
+  # lint: pre-commit runs the exact hooks you run locally (ruff, mypy, yaml...).
+  # One config file (.pre-commit-config.yaml) for laptop and CI.
+  # ===========================================================================
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to a commit SHA (spec §15.8). The tag is in the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # don't leave the token in .git/config
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip                                  # reuse downloaded wheels
+          cache-dependency-path: requirements-dev-lock.txt
+
+      # Exact versions from the Linux lock, so CI matches every other CI run.
+      # mypy needs the real packages installed to type-check imports.
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev-lock.txt
+          pip install --no-deps -e .
+
+      # pre-commit keeps its hook tools in ~/.cache/pre-commit. Cache them,
+      # keyed on the config file, so they're only rebuilt when hooks change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      # gitleaks is skipped here because gitleaks.yml already scans in its own
+      # workflow, with the full git history.
+      - name: Run pre-commit hooks
+        run: pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: gitleaks
+
+  # ===========================================================================
+  # test: pytest, including integration tests against a real PostGIS.
+  # ===========================================================================
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # A throwaway PostGIS container, started before the steps and deleted after.
+    # Same image and digest as docker-compose.yml.
+    services:
+      db:
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+        env:
+          POSTGRES_USER: terrascan
+          POSTGRES_DB: terrascan
+          # Not a real secret: this database exists only inside one CI run,
+          # is reachable only from this job, and is deleted when it ends.
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U terrascan -d terrascan"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      # Read by tests/integration. Locally this comes from .env instead.
+      TERRASCAN_DATABASE_URL: postgresql://terrascan:ci-only-password@localhost:5432/terrascan
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev-lock.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev-lock.txt
+          pip install --no-deps -e .
+
+      # All tests: unit + integration. Coverage report printed in the log.
+      - name: Run tests
+        run: pytest --cov --cov-report=term-missing
+
+  # ===========================================================================
+  # audit: known vulnerabilities in the pinned packages (spec §15.8, T-9.6).
+  # ===========================================================================
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # Only pip-audit is installed. It reads the lock files and checks every
+      # pinned version against the PyPI/OSV vulnerability databases.
+      - name: Install pip-audit
+        run: pip install "pip-audit~=2.10"
+
+      - name: Audit lock files
+        run: pip-audit --no-deps --disable-pip -r requirements-lock.txt -r requirements-dev-lock.txt
