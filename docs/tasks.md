@@ -12,7 +12,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Status (2026-12-13): done. All hooks and tests pass. Locks were generated on Linux (`python:3.13-slim`): `requirements-lock.txt` (runtime, for images) and `requirements-dev-lock.txt` (CI). `pip-audit` finds no known vulnerabilities. The ML requirements are not locked, because Colab and Kaggle need their own GPU torch builds.
 - [x] **T-0.2** Package layout as in `CLAUDE.md` (empty modules).
   Done: imports work. Depends: T-0.1.
-- [ ] **T-0.3** `docker-compose.yml` with `postgis/postgis:16-3.4` and a healthcheck.
+- [x] **T-0.3** `docker-compose.yml` with `postgis/postgis:16-3.4` and a healthcheck.
   Done: `SELECT postgis_version()` works.
 - [ ] **T-0.4** CI workflow: lint, type check and tests on every PR. Depends: T-0.1.
 - [ ] **T-0.5** ADR template and ADRs from proposal Table VI (sensors, training area, test area, wording, compute, queue/cache, serving, status).
