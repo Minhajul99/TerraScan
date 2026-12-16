@@ -71,12 +71,15 @@ conda activate terrascan
 pip install -r requirements-dev.txt   # add requirements-ml.txt for training
 pip install -e .
 pre-commit install
+Copy-Item .env.example .env           # then set real passwords in .env (never commit it)
 ```
 
 Daily:
 
 ```
-pytest                       # tests
+docker compose up -d         # local PostGIS on 127.0.0.1:5432
+pytest                       # all tests (integration ones skip without .env)
+pytest -m integration        # only tests that need Docker services
 ruff check . && ruff format .
 mypy                         # strict, on terrascan/ (config in pyproject.toml)
 pre-commit run --all-files   # all hooks: whitespace, yaml/toml, gitleaks, ruff, mypy
@@ -84,7 +87,9 @@ pre-commit run --all-files   # all hooks: whitespace, yaml/toml, gitleaks, ruff,
 
 `pre-commit run --all-files` only checks files git knows about. Use `git add -N <file>` for new files first.
 
-Still to come: `docker compose up -d` (T-0.3) and the frontend commands (T-7.1).
+`docker compose down` stops the database and keeps its data. `docker compose down -v` also **deletes** the data volume.
+
+Still to come: the frontend commands (T-7.1).
 
 ## Invariants (do not break)
 
