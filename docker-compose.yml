@@ -1,0 +1,18 @@
+services:
+  db:
+    # Pinned by digest so every machine runs the same image (spec §15.8).
+    image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+    env_file: .env
+    ports:
+      - "127.0.0.1:5432:5432"   # localhost only, not exposed to the network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:
