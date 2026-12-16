@@ -23,7 +23,9 @@ jobs:
       # Actions are pinned to a commit SHA (spec §15.8). The tag is in the comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history, so old commits are scanned too
+          # Full history: push and PR scans need the commit range and its parent.
+          # Only a manual run (workflow_dispatch) scans the whole history.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
