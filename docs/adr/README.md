@@ -19,9 +19,9 @@ Rules:
 | [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted |
 | [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
 | [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
+| [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
 
 Planned:
 
-- 0010: Tile grid and CRS (T-0.6)
 - Severity classes and label rule, and data splits (T-0.7)
 - Security baseline (T-0.11)
