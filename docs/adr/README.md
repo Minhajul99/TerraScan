@@ -1,0 +1,27 @@
+# Architecture Decision Records
+
+Each file records one decision: the context, what we chose, what we rejected and why, and the consequences. Format: [template.md](template.md).
+
+Rules:
+
+- Number ADRs in order and never reuse a number.
+- Never change the decision in an Accepted ADR. Write a new one that supersedes it.
+- A change to the spec that alters a decision must come with an ADR in the same change (see `CLAUDE.md`).
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-postgis-database.md) | PostgreSQL 16 + PostGIS as the database | Accepted |
+| [0002](0002-postgres-queue-and-cache.md) | PostgreSQL as the job queue and tile cache | Accepted |
+| [0003](0003-radar-and-optical-sensors.md) | Use both Sentinel-1 radar and Sentinel-2 optical | Accepted |
+| [0004](0004-train-across-canada.md) | Train on wildfires across Canada | Accepted |
+| [0005](0005-nl-fires-held-out-for-testing.md) | Hold out all NL fires for testing | Accepted |
+| [0006](0006-likely-affected-wording.md) | Report buildings as "likely affected", never "destroyed" | Accepted |
+| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted |
+| [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
+| [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
+
+Planned:
+
+- 0010: Tile grid and CRS (T-0.6)
+- Severity classes and label rule, and data splits (T-0.7)
+- Security baseline (T-0.11)
