@@ -15,7 +15,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-0.3** `docker-compose.yml` with `postgis/postgis:16-3.4` and a healthcheck.
   Done: `SELECT postgis_version()` works.
 - [x] **T-0.4** CI workflow: lint, type check and tests on every PR. Depends: T-0.1.
-- [ ] **T-0.5** ADR template and ADRs from proposal Table VI (sensors, training area, test area, wording, compute, queue/cache, serving, status).
+- [x] **T-0.5** ADR template and ADRs from proposal Table VI (sensors, training area, test area, wording, compute, queue/cache, serving, status).
+  Done: `docs/adr/template.md`, the index `docs/adr/README.md`, and ADRs 0001–0009.
 - [ ] **T-0.6** Grid module: UTM zone from centroid, tile ID ↔ bounds, tiles covering a polygon. ADR for the grid and CRS (spec §4).
   Done: unit tests for the round trip, a zone-edge polygon and the 120-tile cap. Depends: T-0.2.
 - [ ] **T-0.7** ADRs for the severity classes and label rule (spec §6.3) and for the splits (spec §6.4).
