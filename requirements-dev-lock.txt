@@ -1,9 +1,11 @@
 # Exact pins for CI (tests, lint, audit). Generated from requirements-dev.txt on Linux
 # (Python 3.13.18 x86_64, image python:3.13-slim, 2026-12-13). Do not edit by hand.
 #
-# Regenerate after changing requirements-dev.txt:
+# Regenerate after changing requirements-dev.txt. The -c keeps every package shared
+# with requirements-lock.txt at the same version, so CI tests what the images ship:
 #   docker run --rm -v "$PWD:/src:ro" python:3.13-slim sh -c \
-#     'python -m venv /v && /v/bin/pip install -q -r /src/requirements-dev.txt && /v/bin/pip freeze --all --exclude pip --exclude setuptools --exclude wheel'
+#     'python -m venv /v && /v/bin/pip install -q -c /src/requirements-lock.txt -r /src/requirements-dev.txt && /v/bin/pip freeze --all --exclude pip --exclude setuptools --exclude wheel'
+# Last change (2026-12-16): added types-shapely, other pins unchanged.
 #
 # Install: pip install -r requirements-dev-lock.txt
 affine==3.0.1
@@ -140,6 +142,7 @@ threadpoolctl==3.8.0
 tomli==2.5.0
 tomli_w==1.2.0
 toolz==1.2.0
+types-shapely==2.2.0.20261204
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2026.6
