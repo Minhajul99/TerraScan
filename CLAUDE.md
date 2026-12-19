@@ -125,7 +125,7 @@ Still to come: the frontend commands (T-7.1).
 - Config comes from env vars via pydantic-settings. `.env.example` lists the keys.
 - Large data (`data/`, rasters, weights) goes in DVC or Blob, never git.
 - Notebooks are for spikes. Move code into `terrascan/` with tests before depending on it.
-- Small PRs, one task ID per PR where practical, with the ID in the title.
+- Direct pushes to `main` are fine for small, low-risk changes. Use a PR, with the task ID in the title, for risky or large changes (migrations, auth, queue), and for every change once pushes to `main` deploy (T-8.6).
 
 ## Git
 
