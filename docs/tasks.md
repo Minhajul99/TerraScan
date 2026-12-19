@@ -25,7 +25,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
   Done: a fake key is blocked locally.
 - [ ] **T-0.10** Dependabot (pip, npm, actions, docker). Actions pinned to SHA. Minimal `permissions:`. Depends: T-0.4.
-- [ ] **T-0.11** Security baseline ADR (spec §15).
+- [x] **T-0.11** Security baseline ADR (spec §15).
 
 ## M1 Data spike (Kingston first)
 
@@ -119,7 +119,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M7 Frontend
 
-- [ ] **T-7.1** Vite + React + TypeScript (strict) + MapLibre GL. ESLint, Jest.
+- [ ] **T-7.1** Vite + React + TypeScript (strict) + MapLibre GL. ESLint, Jest. Add `npm` to `.github/dependabot.yml`.
 - [ ] **T-7.2** Fire picker (from `/fires`) and polygon draw with area and region checks.
 - [ ] **T-7.3** Window picker with suggestions, season warning and previous-year shift.
 - [ ] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
@@ -134,7 +134,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 ## M8 Cloud
 
 - [ ] **T-8.1** Terraform: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Remote state in a private, versioned Blob.
-- [ ] **T-8.2** Images built in CI and pushed to GHCR.
+- [ ] **T-8.2** Images built in CI and pushed to GHCR. Add `docker` to `.github/dependabot.yml`.
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), titiler (internal), explain (internal).
 - [ ] **T-8.4** Entra External ID setup and JWT config.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
