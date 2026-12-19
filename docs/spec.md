@@ -155,27 +155,32 @@ Use ε = 1e-6 in the denominators.
 
 - **Model inputs** use the **initial assessment**: the pre window, plus a post window within 30 days of the fire end date. This matches the rapid use case.
 - **Severity labels** use the **extended assessment**: dNBR between the pre composite and a composite from the **next growing season** (15 Jun–15 Sep, year Y+1). This is a standard practice and reflects lasting damage.
-- Inside the NBAC polygon, extended dNBR thresholds (based on Key & Benson):
+- Inside the NBAC polygon, extended dNBR thresholds (based on Key & Benson, with their moderate-low and moderate-high bins merged into one Moderate class). dNBR is unscaled (§5.4), not ×1000. Each bin includes its lower edge and excludes its upper edge, so dNBR = 0.27 is Moderate.
 
 | Class | ID | Extended dNBR |
 |-------|----|---------------|
-| Unburned | 1 | < 0.10 |
-| Low | 2 | 0.10 – 0.27 |
-| Moderate | 3 | 0.27 – 0.66 |
-| High | 4 | ≥ 0.66 |
+| Unburned | 1 | dNBR < 0.10 |
+| Low | 2 | 0.10 ≤ dNBR < 0.27 |
+| Moderate | 3 | 0.27 ≤ dNBR < 0.66 |
+| High | 4 | dNBR ≥ 0.66 |
 
-- **Outside** the NBAC polygon: pixels in a 0–2 km ring around it with extended dNBR < 0.10 are labelled Unburned (1). Everything else is ignore (0), since it may be harvest or other disturbance.
-- Water (WorldCover 80) and nodata are always ignore (0).
+- Rules are applied in this order:
+  1. Water (WorldCover 80) and nodata in any composite used: ignore (0).
+  2. Inside the NBAC polygon: the class from the table. Unburned islands inside the perimeter (dNBR < 0.10) are Unburned (1).
+  3. In a 0–2 km ring outside the NBAC polygon: Unburned (1) if extended dNBR < 0.10, otherwise ignore (0), since it may be harvest or other disturbance.
+  4. Everything else: ignore (0).
+- Ignore pixels are left out of the loss and out of every metric.
 - **Radar labels:** Unburned (1) = optical class 1. Burned (2) = optical classes 2–4. Ignore (0) otherwise.
 - **Known limit:** NBAC is itself partly derived from satellite burn indices, so it is not fully independent ground truth. The evaluation report must say this. A hand-checked sample is in §9.
 
 ### 6.4 Splits  [ADR]
 
 - **Test:** every fire whose centroid is in NL, including Kingston 2025. Never used for training, tuning or normalisation stats.
-- **Validation:** 15% of the non-NL fires, chosen per fire (not per tile) and stratified by ecozone.
+- **Validation:** 15% of the non-NL fires, chosen per fire (not per tile) and stratified by ecozone. A fire's ecozone is the ecozone of its centroid. In each ecozone, round(0.15 × n) fires go to validation, so an ecozone with few fires may get none. The M2 dataset report (T-2.7) lists fires per split per ecozone.
 - **Train:** the rest.
-- The fire IDs for each split are frozen in `config/splits.toml` at the end of M2.
+- The fire IDs for each split, the random seed and the catalogue version are frozen in `config/splits.toml` at the end of M2.
 - A fire's tiles all go to the same split, and any non-NL training tile within 10 km of an NL fire is dropped.
+- Normalisation statistics and any class weights are computed from training tiles only.
 
 ### 6.5 Versioning
 
