@@ -104,7 +104,9 @@ def write_geojson(geom: BaseGeometry, path: Path, properties: dict[str, object])
         "geometry": json.loads(shapely.to_geojson(geom)),
     }
     collection = {"type": "FeatureCollection", "features": [feature]}
-    path.write_text(json.dumps(collection, separators=(",", ":")) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(collection, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 @cache
