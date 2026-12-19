@@ -28,7 +28,7 @@ def conn() -> Iterator[psycopg.Connection]:
 def test_postgis_version(conn: psycopg.Connection) -> None:
     row = conn.execute("SELECT postgis_version()").fetchone()
     assert row is not None
-    assert row[0].startswith("3.4")
+    assert row[0].startswith("3.6")
 
 
 def test_postgres_major_version(conn: psycopg.Connection) -> None:
