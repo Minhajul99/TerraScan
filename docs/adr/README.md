@@ -20,8 +20,9 @@ Rules:
 | [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
 | [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
+| [0011](0011-severity-classes-and-label-rule.md) | Severity classes and label rule | Accepted |
+| [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
 
 Planned:
 
-- Severity classes and label rule, and data splits (T-0.7)
 - Security baseline (T-0.11)
