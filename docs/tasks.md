@@ -24,7 +24,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-0.9a** `gitleaks` CI workflow (`.github/workflows/gitleaks.yml`).
 - [x] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
   Done: a fake key is blocked locally.
-- [ ] **T-0.10** Dependabot (pip, npm, actions, docker). Actions pinned to SHA. Minimal `permissions:`. Depends: T-0.4.
+- [x] **T-0.10** Dependabot (pip, npm, actions, docker). Actions pinned to SHA. Minimal `permissions:`. Depends: T-0.4.
 - [x] **T-0.11** Security baseline ADR (spec §15).
 
 ## M1 Data spike (Kingston first)
