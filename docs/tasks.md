@@ -29,7 +29,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M1 Data spike (Kingston first)
 
-- [ ] **T-1.1** Notebook: STAC search for `sentinel-2-l2a` and `sentinel-1-rtc` over the Kingston 2025 area, from Jun 2025 to Sep 2026.
+- [x] **T-1.1** Notebook: STAC search for `sentinel-2-l2a` and `sentinel-1-rtc` over the Kingston 2025 area, from Jun 2025 to Sep 2026.
   Done: scene tables with dates and cloud cover.
 - [ ] **T-1.2** S2 composite: harmonise, SCL mask, median, obs count. Pre, initial post and extended windows.
   Done: true-colour PNGs look clean.
