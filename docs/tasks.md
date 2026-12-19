@@ -22,7 +22,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-0.7** ADRs for the severity classes and label rule (spec §6.3) and for the splits (spec §6.4).
 - [x] **T-0.8** Canada boundary (StatCan) + 5 km buffer and NL boundary in `config/region/`, with the source and licence noted.
 - [x] **T-0.9a** `gitleaks` CI workflow (`.github/workflows/gitleaks.yml`).
-- [ ] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
+- [x] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
   Done: a fake key is blocked locally.
 - [ ] **T-0.10** Dependabot (pip, npm, actions, docker). Actions pinned to SHA. Minimal `permissions:`. Depends: T-0.4.
 - [ ] **T-0.11** Security baseline ADR (spec §15).
