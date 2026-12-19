@@ -22,7 +22,4 @@ Rules:
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
 | [0011](0011-severity-classes-and-label-rule.md) | Severity classes and label rule | Accepted |
 | [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
-
-Planned:
-
-- Security baseline (T-0.11)
+| [0013](0013-security-baseline.md) | Security baseline | Accepted |
