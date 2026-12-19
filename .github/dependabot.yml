@@ -50,6 +50,7 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      # PostgreSQL 16 is a fixed choice (ADR 0001). A new major needs a data migration.
+      # PostgreSQL 16 and PostGIS 3.6 are fixed choices (ADR 0001, ADR 0014).
+      # Only rebuilt images of the same version are proposed.
       - dependency-name: postgis/postgis
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
