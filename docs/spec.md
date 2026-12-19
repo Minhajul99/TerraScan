@@ -554,7 +554,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 | # | Question | Default if not answered |
 |---|----------|-------------------------|
 | Q1 | Final deadline and course checkpoints? | ~16 weeks from 2026-12-14 |
-| Q2 | Is NBAC 2025 (with Kingston) published? | If not, use the CNFDB perimeter for Kingston and say so in the report |
+| Q2 | Is NBAC 2025 (with Kingston) published? | **Answered (T-1.1): yes**, record `2025_684` in the 2026-05-13 release. The record also covers the May 2025 Adam's Cove fire, so take the Kingston start date (3 Aug 2025) from elsewhere. |
 | Q3 | Does `sentinel-1-rtc` cover NL with acceptable latency? | Measure in M1. Fall back to GRD + own terrain correction only if needed. |
 | Q4 | Are the smoke thresholds (§5.2) right? | Tune on Kingston post-fire scenes in M1 |
 | Q5 | Add WorldCover as an input channel? | No in v1. Try it as an ablation if time allows. |
