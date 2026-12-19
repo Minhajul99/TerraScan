@@ -10,7 +10,7 @@ Rules:
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-postgis-database.md) | PostgreSQL 16 + PostGIS as the database | Accepted |
+| [0001](0001-postgis-database.md) | PostgreSQL 16 + PostGIS as the database | Accepted (PostGIS version superseded by 0014) |
 | [0002](0002-postgres-queue-and-cache.md) | PostgreSQL as the job queue and tile cache | Accepted |
 | [0003](0003-radar-and-optical-sensors.md) | Use both Sentinel-1 radar and Sentinel-2 optical | Accepted |
 | [0004](0004-train-across-canada.md) | Train on wildfires across Canada | Accepted |
@@ -23,3 +23,4 @@ Rules:
 | [0011](0011-severity-classes-and-label-rule.md) | Severity classes and label rule | Accepted |
 | [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
 | [0013](0013-security-baseline.md) | Security baseline | Accepted |
+| [0014](0014-postgis-3-6.md) | Move from PostGIS 3.4 to 3.6 | Accepted |
