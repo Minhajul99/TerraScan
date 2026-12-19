@@ -20,7 +20,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-0.6** Grid module: UTM zone from centroid, tile ID ↔ bounds, tiles covering a polygon. ADR for the grid and CRS (spec §4).
   Done: unit tests for the round trip, a zone-edge polygon and the 120-tile cap. Depends: T-0.2.
 - [x] **T-0.7** ADRs for the severity classes and label rule (spec §6.3) and for the splits (spec §6.4).
-- [ ] **T-0.8** Canada boundary (StatCan) + 5 km buffer and NL boundary in `config/region/`, with the source and licence noted.
+- [x] **T-0.8** Canada boundary (StatCan) + 5 km buffer and NL boundary in `config/region/`, with the source and licence noted.
 - [x] **T-0.9a** `gitleaks` CI workflow (`.github/workflows/gitleaks.yml`).
 - [ ] **T-0.9b** `gitleaks` pre-commit hook, GitHub secret scanning and push protection on, `.env.example`.
   Done: a fake key is blocked locally.
