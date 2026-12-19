@@ -1,6 +1,6 @@
 # ADR 0001: PostgreSQL 16 + PostGIS as the database
 
-- Status: Accepted
+- Status: Accepted. PostGIS version superseded by [ADR 0014](0014-postgis-3-6.md).
 - Date: 2026-12-15
 - Spec: §8.1 (asset data), §10 (job queue), §11 (data model), §15 (security)
 
