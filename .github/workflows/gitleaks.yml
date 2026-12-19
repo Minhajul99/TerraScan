@@ -6,10 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Least privilege: read the code, comment on PRs when a leak is found.
+# Least privilege: read the code and the PR's commit list. Nothing is written.
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 concurrency:
   group: gitleaks-${{ github.ref }}
@@ -31,4 +31,6 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PR comments need write access. A leak still fails the job without them.
+          GITLEAKS_ENABLE_COMMENTS: "false"
           # GITLEAKS_LICENSE is only needed for organization accounts, not personal ones.
