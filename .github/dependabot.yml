@@ -1,0 +1,55 @@
+# Dependabot: weekly PRs for outdated dependencies (spec §15.8).
+# It only opens PRs. CI runs on each one, and a person reviews and merges it.
+#
+# Security updates are a separate repo setting (Settings > Advanced Security).
+#
+# Not listed yet, because Dependabot reports an error when the files don't exist:
+#   - npm: add with the frontend (T-7.1)
+#   - docker: add with the first Dockerfile (T-8.2)
+version: 2
+
+updates:
+  # requirements*.txt, including both Linux lock files.
+  # Dependabot edits single pins in the locks, it does not resolve them again.
+  # If CI fails on conflicting pins, regenerate the locks with the command in
+  # their headers instead of merging the PR.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week after a release, so a bad or hijacked version can be caught
+    # upstream first. Security updates ignore this delay.
+    cooldown:
+      default-days: 7
+    # Keep the "~=" ranges as they are when they already allow the new version.
+    versioning-strategy: increase-if-necessary
+    # One PR for all minor and patch updates. Each major update gets its own PR.
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+
+  # Actions in .github/workflows. Dependabot keeps the SHA pins and updates the
+  # version in the comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  # The PostGIS image in docker-compose.yml.
+  # ci.yml uses the same image and digest, but Dependabot does not update it
+  # there. Copy the new digest into ci.yml in the same PR.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # PostgreSQL 16 is a fixed choice (ADR 0001). A new major needs a data migration.
+      - dependency-name: postgis/postgis
+        update-types: ["version-update:semver-major"]
