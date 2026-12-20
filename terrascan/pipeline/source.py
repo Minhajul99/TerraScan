@@ -1,0 +1,219 @@
+"""Where images come from (spec §5.5).
+
+ImageSource is the interface. PlanetaryComputerSource is the only v1 implementation.
+"""
+
+from collections.abc import Callable, Hashable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any, Protocol
+
+import numpy as np
+import odc.stac
+import planetary_computer  # type: ignore[import-untyped]
+import pystac_client
+from affine import Affine
+from odc.geo.geobox import GeoBox
+from pystac import Item
+from pystac_client.stac_api_io import StacApiIO
+from shapely import union
+from shapely.geometry import Polygon, shape
+from shapely.geometry.base import BaseGeometry
+from urllib3.util.retry import Retry
+
+from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bounds
+from terrascan.pipeline.s1 import S1Stack
+from terrascan.pipeline.s2 import BANDS, S2Stack, baseline_offset
+
+STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
+HALO_PX = 32
+MAX_CLOUD_COVER = 80
+
+# Without these limits a server that stops answering blocks a read forever.
+STAC_TIMEOUT_S = (10.0, 60.0)  # connect, read
+GDAL_HTTP_OPTIONS: dict[str, Any] = {
+    "GDAL_HTTP_CONNECTTIMEOUT": "10",
+    "GDAL_HTTP_TIMEOUT": "60",
+    # Give up on a transfer that stays below 1000 bytes/s for 20 s.
+    "GDAL_HTTP_LOW_SPEED_LIMIT": "1000",
+    "GDAL_HTTP_LOW_SPEED_TIME": "20",
+    "GDAL_HTTP_MAX_RETRY": "5",
+    "GDAL_HTTP_RETRY_DELAY": "1",
+}
+
+
+class ImageSource(Protocol):
+    """Loads the scenes of a date window (both days included) onto a pixel grid."""
+
+    def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack: ...
+
+    def load_s1(self, geobox: GeoBox, start: date, end: date) -> S1Stack: ...
+
+
+def tile_geobox(tile: TileId, halo_px: int = HALO_PX) -> GeoBox:
+    """Pixel grid of a tile plus a halo on every side."""
+    minx, _, _, maxy = tile_bounds(tile)
+    halo_m = halo_px * PIXEL_SIZE_M
+    size = TILE_SIZE_PX + 2 * halo_px
+    affine = Affine(PIXEL_SIZE_M, 0, minx - halo_m, 0, -PIXEL_SIZE_M, maxy + halo_m)
+    return GeoBox((size, size), affine, f"EPSG:{tile.epsg}")
+
+
+def needed_items(
+    items: Iterable[Item], area: BaseGeometry, epsg: int, pass_of: Callable[[Item], Hashable]
+) -> list[Item]:
+    """Drop items that add nothing to their pass, so nothing is downloaded twice.
+
+    Neighbouring Sentinel-2 tiles overlap, and tiles near a zone edge exist in both zones.
+    Items already in the target zone come first, because they need no reprojection.
+    area is in lon/lat, like the item footprints.
+    """
+    ordered = sorted(items, key=lambda i: (i.properties.get("proj:code") != f"EPSG:{epsg}", i.id))
+    covered: dict[Hashable, BaseGeometry] = {}
+    kept = []
+    for item in ordered:
+        if item.geometry is None:
+            continue
+        part = shape(item.geometry).buffer(0).intersection(area)
+        before = covered.get(pass_of(item), Polygon())
+        after = union(before, part)
+        if after.area > before.area + 1e-6 * area.area:
+            covered[pass_of(item)] = after
+            kept.append(item)
+    return kept
+
+
+def _s2_pass(item: Item) -> str:
+    return str(item.properties["s2:datatake_id"])
+
+
+def _s1_pass(item: Item) -> str:
+    # The catalogue spells the platform in both upper and lower case.
+    return f"{item.properties['platform'].lower()}-{item.properties['sat:absolute_orbit']}"
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+
+
+def _item_time(item: Item) -> datetime:
+    if item.datetime is None:
+        raise ValueError(f"{item.id} has no datetime")
+    return _utc(item.datetime)
+
+
+@dataclass(frozen=True)
+class PlanetaryComputerSource:
+    """Sentinel-2 L2A and Sentinel-1 RTC from Microsoft Planetary Computer. No account."""
+
+    polarisations: tuple[str, str] = ("vv", "vh")
+    threads: int = 8
+
+    def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack:
+        items = self._search(
+            "sentinel-2-l2a", geobox, start, end, {"eo:cloud_cover": {"lt": MAX_CLOUD_COVER}}
+        )
+        items = needed_items(items, _area(geobox), _epsg(geobox), _s2_pass)
+        if not items:
+            empty = np.zeros((0, *geobox.shape), np.uint16)
+            return S2Stack(
+                dict.fromkeys(BANDS, empty), empty.astype(np.uint8), np.zeros(0, np.uint16), ()
+            )
+        data, first = self._load(items, geobox, [*BANDS, "SCL"], _s2_pass, nodata=0, dtype="uint16")
+        return S2Stack(
+            bands={b: data[b].to_numpy() for b in BANDS},
+            scl=data["SCL"].to_numpy().astype(np.uint8),
+            offsets=np.array(
+                [baseline_offset(i.properties["s2:processing_baseline"]) for i in first],
+                dtype=np.uint16,
+            ),
+            times=tuple(_item_time(i) for i in first),
+        )
+
+    def load_s1(self, geobox: GeoBox, start: date, end: date) -> S1Stack:
+        # Over Canada many passes record HH and HV instead of VV and VH (T-1.1).
+        wanted = {p.upper() for p in self.polarisations}
+        items = [
+            i
+            for i in self._search("sentinel-1-rtc", geobox, start, end, {})
+            if wanted <= set(i.properties["sar:polarizations"])
+        ]
+        items = needed_items(items, _area(geobox), _epsg(geobox), _s1_pass)
+        if not items:
+            empty = np.zeros((0, *geobox.shape), np.float32)
+            return S1Stack(dict.fromkeys(self.polarisations, empty), (), ())
+        data, first = self._load(
+            items, geobox, list(self.polarisations), _s1_pass, nodata=np.nan, dtype="float32"
+        )
+        bands = {}
+        for name in self.polarisations:
+            values = data[name].to_numpy()
+            # Gamma0 is always positive. Anything else is fill.
+            bands[name] = np.where(values > 0, values, np.nan).astype(np.float32)
+        return S1Stack(
+            bands=bands,
+            orbits=tuple(int(i.properties["sat:relative_orbit"]) for i in first),
+            times=tuple(_item_time(i) for i in first),
+        )
+
+    def _search(
+        self, collection: str, geobox: GeoBox, start: date, end: date, query: dict[str, Any]
+    ) -> list[Item]:
+        retry = Retry(
+            total=5, backoff_factor=1, status_forcelist=[429, 502, 503, 504], allowed_methods=None
+        )
+        stac_io = StacApiIO(max_retries=retry, timeout=STAC_TIMEOUT_S)
+        client = pystac_client.Client.open(STAC_URL, stac_io=stac_io)
+        search = client.search(
+            collections=[collection],
+            bbox=list(_area(geobox).bounds),
+            datetime=f"{start.isoformat()}/{end.isoformat()}",
+            query=query or None,
+        )
+        return list(search.items())
+
+    def _load(
+        self,
+        items: Sequence[Item],
+        geobox: GeoBox,
+        bands: list[str],
+        pass_of: Callable[[Item], str],
+        nodata: float,
+        dtype: str,
+    ) -> tuple[Any, list[Item]]:
+        """Load one time step per pass. Also returns the first item of each pass, in order."""
+        by_pass: dict[str, list[Item]] = {}
+        for item in items:
+            by_pass.setdefault(pass_of(item), []).append(item)
+        # Time order between passes, needed_items order inside a pass: the first item with
+        # data wins, so tiles in the target zone are preferred.
+        passes = sorted(by_pass.values(), key=lambda group: _item_time(group[0]))
+        order = {item.id: n for n, group in enumerate(passes) for item in group}
+        odc.stac.configure_rio(cloud_defaults=True, **GDAL_HTTP_OPTIONS)
+        data = odc.stac.load(
+            [item for group in passes for item in group],
+            bands=bands,
+            geobox=geobox,
+            groupby=lambda item, _parsed, _index: order[item.id],
+            preserve_original_order=True,
+            resampling={"*": "bilinear", "SCL": "nearest"},
+            nodata=nodata,
+            dtype=dtype,
+            patch_url=planetary_computer.sign,
+            pool=self.threads,
+        )
+        if data.sizes["time"] != len(passes):
+            raise RuntimeError(f"expected {len(passes)} passes, loaded {data.sizes['time']}")
+        return data, [group[0] for group in passes]
+
+
+def _area(geobox: GeoBox) -> BaseGeometry:
+    area: BaseGeometry = geobox.extent.to_crs("EPSG:4326").geom
+    return area
+
+
+def _epsg(geobox: GeoBox) -> int:
+    epsg = geobox.crs.epsg if geobox.crs is not None else None
+    if epsg is None:
+        raise ValueError("the pixel grid needs an EPSG code")
+    return int(epsg)
