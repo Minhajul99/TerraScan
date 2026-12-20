@@ -92,7 +92,7 @@ A job has a **pre window** and a **post window**, each given as `[start, end]` d
 **Season rule:**
 
 - Seasons by month: Winter (Nov–Apr), Spring (May), Summer (Jun–Sep), Autumn (Oct).
-- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the same dates in the previous year**, which the proposal calls for.
+- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the post window's dates in the previous year**, which the proposal calls for. A window's season is the season of its middle day (ADR 0017).
 - If either window is in Winter, an extra warning says that snow and frozen ground make results unreliable.
 
 **Fallback:** if a pre window tile has < 1 clear Sentinel-2 observation, the worker retries with the same dates in the previous year. It records `pre_fallback=true` on the tile.
@@ -137,7 +137,8 @@ Use ε = 1e-6 in the denominators.
 | Sentinel-2 L2A | Optical input. Also the source of severity labels (extended assessment). |
 | Sentinel-1 RTC (or GRD) | Radar input |
 | NBAC | Burned-area polygons, Canada. Defines the burned extent for labels. |
-| CNFDB | Fire start and end dates, and cross-checks |
+| CNFDB | Fire start dates, and cross-checks. End dates come from NBAC hotspots first (ADR 0016). |
+| National Ecological Framework (AAFC) | Ecozone of each fire |
 | ESA WorldCover 2021 | Land type context. Used to report severity by land type, and as an optional input channel (see Q5). |
 | OpenStreetMap, Microsoft Canadian Building Footprints | Exposure (§8). Not used in training. |
 
@@ -145,7 +146,8 @@ Use ε = 1e-6 in the denominators.
 
 - NBAC fires from 2017–2024 (and 2025 once NBAC publishes it), area between 1 km² and 2,000 km². Large fires are chipped into tiles.
 - Sampled across ecozones so the training set is not dominated by the Western boreal. Target: 200–400 fires.
-- A fire is kept only if it has a clear pre composite, an initial post composite and an extended assessment composite (§6.3), each with ≥ 70% valid pixels.
+- A fire is kept only if it has a clear pre composite, an initial post composite and an extended assessment composite (§6.3), each with ≥ 70% valid pixels. Smoky pixels are not valid.
+- Fires with missing or doubtful dates, or with a post window outside summer, are dropped. The rules and the sampling are in ADR 0017, and the result for every candidate is in `config/fire_selection.csv`.
 
 ### 6.3 Label rules (avoid circular evaluation)  [ADR]
 
@@ -392,7 +394,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 |-------|-------------|
 | `users` | id (uuid), entra_oid, created_at |
 | `areas` | id, user_id, name, geom |
-| `fires` | id, source (nbac/cnfdb), source_id, name, year, start_date, end_date, geom |
+| `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
 | `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, created_at, finished_at |
 | `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error |
 | `composites` | cache key (§10.4), path, obs_count_mean, pre_fallback, mixed_geometry |
