@@ -3,9 +3,13 @@
 ImageSource is the interface. PlanetaryComputerSource is the only v1 implementation.
 """
 
+import logging
+import re
 from collections.abc import Callable, Hashable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import cache
 from typing import Any, Protocol
 
 import numpy as np
@@ -40,6 +44,37 @@ GDAL_HTTP_OPTIONS: dict[str, Any] = {
     "GDAL_HTTP_MAX_RETRY": "5",
     "GDAL_HTTP_RETRY_DELAY": "1",
 }
+
+
+def hide_signatures(text: str) -> str:
+    """Cut the query string off every signed URL. SAS URLs must never be logged (spec §15)."""
+    return re.sub(r"\?[^\s'\"]*\bsig=[^\s'\"]*", "?<signature hidden>", text)
+
+
+def _hide_in_log(record: logging.LogRecord) -> bool:
+    record.msg, record.args = hide_signatures(record.getMessage()), None
+    return True
+
+
+# These libraries put the full signed URL in their messages when a read fails.
+for _name in ("odc.loader._rio", "rasterio._env", "rasterio._err", "rasterio._io"):
+    logging.getLogger(_name).addFilter(_hide_in_log)
+
+
+class _KeptPool(ThreadPoolExecutor):
+    """A pool that stays open after a with block.
+
+    odc.stac closes its pool after every load. On Windows the GDAL threads then sometimes
+    hang while they end, and the load never returns (docs/reviews/M1.md).
+    """
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+@cache
+def _pool(threads: int) -> ThreadPoolExecutor:
+    return _KeptPool(threads, thread_name_prefix="image-load")
 
 
 class ImageSource(Protocol):
@@ -108,6 +143,7 @@ class PlanetaryComputerSource:
 
     polarisations: tuple[str, str] = ("vv", "vh")
     threads: int = 8
+    s2_bands: tuple[str, ...] = BANDS  # fewer bands load faster, B02 is needed for smoke
 
     def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack:
         items = self._search(
@@ -117,11 +153,16 @@ class PlanetaryComputerSource:
         if not items:
             empty = np.zeros((0, *geobox.shape), np.uint16)
             return S2Stack(
-                dict.fromkeys(BANDS, empty), empty.astype(np.uint8), np.zeros(0, np.uint16), ()
+                dict.fromkeys(self.s2_bands, empty),
+                empty.astype(np.uint8),
+                np.zeros(0, np.uint16),
+                (),
             )
-        data, first = self._load(items, geobox, [*BANDS, "SCL"], _s2_pass, nodata=0, dtype="uint16")
+        data, first = self._load(
+            items, geobox, [*self.s2_bands, "SCL"], _s2_pass, nodata=0, dtype="uint16"
+        )
         return S2Stack(
-            bands={b: data[b].to_numpy() for b in BANDS},
+            bands={b: data[b].to_numpy() for b in self.s2_bands},
             scl=data["SCL"].to_numpy().astype(np.uint8),
             offsets=np.array(
                 [baseline_offset(i.properties["s2:processing_baseline"]) for i in first],
@@ -200,7 +241,7 @@ class PlanetaryComputerSource:
             nodata=nodata,
             dtype=dtype,
             patch_url=planetary_computer.sign,
-            pool=self.threads,
+            pool=_pool(self.threads),
         )
         if data.sizes["time"] != len(passes):
             raise RuntimeError(f"expected {len(passes)} passes, loaded {data.sizes['time']}")

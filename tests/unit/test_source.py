@@ -1,5 +1,6 @@
 """Pixel grid, item selection and read timeouts. No network beyond this computer."""
 
+import logging
 import socket
 import time
 from datetime import UTC, datetime
@@ -10,7 +11,13 @@ from pystac import Item
 from shapely.geometry import box, mapping
 
 from terrascan.grid.tiling import TileId, tile_bounds
-from terrascan.pipeline.source import GDAL_HTTP_OPTIONS, needed_items, tile_geobox
+from terrascan.pipeline.source import (
+    GDAL_HTTP_OPTIONS,
+    _pool,
+    hide_signatures,
+    needed_items,
+    tile_geobox,
+)
 
 TILE = TileId(32622, 133, 2071)
 
@@ -82,3 +89,28 @@ def test_a_silent_server_does_not_block_a_read(limit: str) -> None:
         with rasterio.Env(**options), pytest.raises(rasterio.errors.RasterioIOError):
             rasterio.open(url)
     assert time.monotonic() - start < 20
+
+
+def test_thread_pool_stays_open_between_loads() -> None:
+    # odc.stac wraps the pool in a with block. Ending its threads can hang on Windows.
+    with _pool(2) as pool:
+        pool.submit(int).result()
+    assert _pool(2) is pool
+    assert pool.submit(int, "7").result() == 7
+
+
+def test_signed_urls_stay_out_of_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    url = "https://example.com/a/B02.tif"
+    logging.getLogger("odc.loader._rio").error(
+        "Failed to load %s:%d due to: '%s'", f"{url}?st=1&sig=abc%3D&sp=r", 1, "code: 404"
+    )
+    assert "sig=" not in caplog.text
+    assert "abc" not in caplog.text
+    assert url in caplog.text
+    assert "code: 404" in caplog.text
+
+
+def test_hide_signatures_leaves_other_text_alone() -> None:
+    assert (
+        hide_signatures("'x?sig=abc' failed, y?page=2") == "'x?<signature hidden>' failed, y?page=2"
+    )
