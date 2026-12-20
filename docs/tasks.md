@@ -31,16 +31,16 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 - [x] **T-1.1** Notebook: STAC search for `sentinel-2-l2a` and `sentinel-1-rtc` over the Kingston 2025 area, from Jun 2025 to Sep 2026.
   Done: scene tables with dates and cloud cover.
-- [ ] **T-1.2** S2 composite: harmonise, SCL mask, median, obs count. Pre, initial post and extended windows.
+- [x] **T-1.2** S2 composite: harmonise, SCL mask, median, obs count. Pre, initial post and extended windows.
   Done: true-colour PNGs look clean.
-- [ ] **T-1.3** Kingston dNBR (initial and extended) and severity classes. Compare with the CNFDB/NBAC perimeter.
+- [x] **T-1.3** Kingston dNBR (initial and extended) and severity classes. Compare with the CNFDB/NBAC perimeter.
   Done: maps and histograms in `docs/reviews/M1.md`.
-- [ ] **T-1.4** Smoke-suspect mask on Kingston post-fire scenes. Tune the thresholds (spec Q4).
-- [ ] **T-1.5** S1 RTC: orbit selection, pre/post composites, VH log ratio over Kingston.
+- [x] **T-1.4** Smoke-suspect mask on Kingston post-fire scenes. Tune the thresholds (spec Q4).
+- [x] **T-1.5** S1 RTC: orbit selection, pre/post composites, VH log ratio over Kingston.
   Done: the burn area is visible in the log ratio. Coverage and latency (first scene after fire start) recorded (spec Q3).
-- [ ] **T-1.6** Repeat T-1.3 and T-1.5 quickly on 2 other fires (1 NL, 1 outside NL).
-- [ ] **T-1.7** Time one tile end to end (S2 + S1, pre + post, with halo), 10 tiles, p50/p90. Gate G1 decided.
-- [ ] **T-1.8** Move the composite code into `terrascan/pipeline/` (`s2.py`, `s1.py`, `indices.py`, `ImageSource` interface) with golden-file tests on small fixtures. Depends: T-1.2, T-1.5.
+- [x] **T-1.6** Repeat T-1.3 and T-1.5 quickly on 2 other fires (1 NL, 1 outside NL).
+- [x] **T-1.7** Time one tile end to end (S2 + S1, pre + post, with halo), 10 tiles, p50/p90. Gate G1 decided.
+- [x] **T-1.8** Move the composite code into `terrascan/pipeline/` (`s2.py`, `s1.py`, `indices.py`, `ImageSource` interface) with golden-file tests on small fixtures. Depends: T-1.2, T-1.5.
 
 ## M2 Dataset
 
