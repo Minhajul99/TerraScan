@@ -104,7 +104,7 @@ A job has a **pre window** and a **post window**, each given as `[start, end]` d
 3. **SCL cloud mask:** drop classes 0, 1, 3, 8, 9 and 10. Keep 11 (snow), which the season rule handles.
 4. Per-band median, plus a valid observation count band. 0 observations = nodata.
 5. Bands: B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12. Stored as uint16 with scale 1e-4 and nodata 0.
-6. **Smoke:** thick smoke is often not flagged by SCL. Pixels with B02 reflectance > 0.25 *and* NBR < −0.3 in the post window are marked `smoke_suspect`. They are excluded from the optical severity, and radar is used there instead (§7.5). The thresholds must be checked in the spike.
+6. **Smoke** (ADR 0015): the SCL often misses smoke. A view with B02 reflectance > 0.10 counts as smoky. The test runs on each scene, before the median. Smoky views are left out when the pixel has a smoke-free view. Otherwise they are used and the pixel is marked `smoke_suspect`, which excludes it from the optical severity, and radar is used there instead (§7.5).
 
 ### 5.3 Sentinel-1 composite  [ADR]
 
@@ -555,8 +555,8 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 |---|----------|-------------------------|
 | Q1 | Final deadline and course checkpoints? | ~16 weeks from 2026-12-14 |
 | Q2 | Is NBAC 2025 (with Kingston) published? | **Answered (T-1.1): yes**, record `2025_684` in the 2026-05-13 release. The record also covers the May 2025 Adam's Cove fire, so take the Kingston start date (3 Aug 2025) from elsewhere. |
-| Q3 | Does `sentinel-1-rtc` cover NL with acceptable latency? | Measure in M1. Fall back to GRD + own terrain correction only if needed. |
-| Q4 | Are the smoke thresholds (§5.2) right? | Tune on Kingston post-fire scenes in M1 |
+| Q3 | Does `sentinel-1-rtc` cover NL with acceptable latency? | **Answered (T-1.5): yes**, so no GRD fallback. Every GRD pass over Kingston is also in RTC. One NL pass was listed within 10.3 h of acquisition (a single check). VV/VH covers the whole Kingston fire only every 12 days, because descending passes carry HH/HV. See the [M1 review](reviews/M1.md). |
+| Q4 | Are the smoke thresholds (§5.2) right? | **Answered (T-1.4): no.** Replaced by B02 > 0.10 per scene (ADR 0015). Check it on training fires in M2. |
 | Q5 | Add WorldCover as an input channel? | No in v1. Try it as an ablation if time allows. |
 | Q6 | Which practitioner to contact, and when? | Send requests in M5 and collect feedback by M8 |
 | Q7 | Licences: is ODbL attribution for OSM and Microsoft footprints shown correctly? | Credits page lists all sources and their licences |

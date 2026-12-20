@@ -24,3 +24,4 @@ Rules:
 | [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
 | [0013](0013-security-baseline.md) | Security baseline | Accepted |
 | [0014](0014-postgis-3-6.md) | Move from PostGIS 3.4 to 3.6 | Accepted |
+| [0015](0015-smoke-mask.md) | Find missed smoke by blue reflectance, scene by scene | Accepted |
