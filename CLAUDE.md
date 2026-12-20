@@ -78,6 +78,9 @@ Daily:
 
 ```
 docker compose up -d         # local PostGIS on 127.0.0.1:5432
+alembic upgrade head         # create or update the tables
+python -m terrascan.labels.catalogue   # load the fires table from web services
+python -m terrascan.labels.selection   # choose the dataset fires (about 20 min, resumes if stopped)
 pytest                       # all tests (integration ones skip without .env)
 pytest -m integration        # only tests that need Docker services
 ruff check . && ruff format .
