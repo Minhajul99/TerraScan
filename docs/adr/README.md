@@ -25,3 +25,5 @@ Rules:
 | [0013](0013-security-baseline.md) | Security baseline | Accepted |
 | [0014](0014-postgis-3-6.md) | Move from PostGIS 3.4 to 3.6 | Accepted |
 | [0015](0015-smoke-mask.md) | Find missed smoke by blue reflectance, scene by scene | Accepted |
+| [0016](0016-fire-catalogue.md) | Build the fire catalogue from web services, with dates from two sources | Accepted |
+| [0017](0017-fire-selection.md) | How fires are chosen for the dataset | Accepted |
