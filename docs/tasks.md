@@ -44,11 +44,12 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M2 Dataset
 
-- [ ] **T-2.1** Fire catalogue: load NBAC + CNFDB into `fires`, with ecozone, area and dates.
-- [ ] **T-2.2** Fire selection script (spec §6.2) with clear-composite checks.
+- [x] **T-2.1** Fire catalogue: load NBAC + CNFDB into `fires`, with ecozone, area and dates.
+- [x] **T-2.2** Fire selection script (spec §6.2) with clear-composite checks.
   Done: list of fires with reasons for each one dropped.
 - [ ] **T-2.3** Label builder: extended dNBR classes inside NBAC, unburned ring, ignore rules, radar labels.
   Done: unit tests on a synthetic raster cover every rule. Depends: T-1.8.
+  Also: ground burned in the May 2025 Adam's Cove fire is ignored in the Kingston labels (decided after the M1 review). Needs a spec §6.3 rule and an ADR.
 - [ ] **T-2.4** Chip exporter: optical 25-channel and radar 6-channel inputs, plus labels, per tile, for each selected fire.
 - [ ] **T-2.5** Splits: NL test, 15% validation by fire and ecozone, 10 km exclusion buffer. Frozen in `config/splits.toml`.
   Done: a test asserts no fire or tile appears in two splits, and no non-NL tile is within 10 km of an NL fire.
