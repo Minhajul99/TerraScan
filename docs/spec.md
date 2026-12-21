@@ -167,11 +167,13 @@ Use ε = 1e-6 in the denominators.
 | High | 4 | dNBR ≥ 0.66 |
 
 - Rules are applied in this order:
-  1. Water (WorldCover 80) and nodata in any composite used: ignore (0).
+  1. Water (WorldCover 80), no WorldCover data, nodata in any composite used, and ground that burned before the pre window (fires listed in ADR 0018): ignore (0). A smoke-suspect pixel with fewer than 3 views counts as nodata here (ADR 0018).
   2. Inside the NBAC polygon: the class from the table. Unburned islands inside the perimeter (dNBR < 0.10) are Unburned (1).
   3. In a 0–2 km ring outside the NBAC polygon: Unburned (1) if extended dNBR < 0.10, otherwise ignore (0), since it may be harvest or other disturbance.
   4. Everything else: ignore (0).
+- A pixel is inside the polygon, or in the ring, when its centre is.
 - Ignore pixels are left out of the loss and out of every metric.
+- `LABEL_VERSION` in `terrascan/labels/severity.py` changes with any change to these rules.
 - **Radar labels:** Unburned (1) = optical class 1. Burned (2) = optical classes 2–4. Ignore (0) otherwise.
 - **Known limit:** NBAC is itself partly derived from satellite burn indices, so it is not fully independent ground truth. The evaluation report must say this. A hand-checked sample is in §9.
 
