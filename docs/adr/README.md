@@ -27,3 +27,4 @@ Rules:
 | [0015](0015-smoke-mask.md) | Find missed smoke by blue reflectance, scene by scene | Accepted |
 | [0016](0016-fire-catalogue.md) | Build the fire catalogue from web services, with dates from two sources | Accepted |
 | [0017](0017-fire-selection.md) | How fires are chosen for the dataset | Accepted |
+| [0018](0018-label-details.md) | Label details: earlier burns, smoke and land cover gaps | Proposed |
