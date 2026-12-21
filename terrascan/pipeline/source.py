@@ -17,6 +17,7 @@ import odc.stac
 import planetary_computer  # type: ignore[import-untyped]
 import pystac_client
 from affine import Affine
+from numpy.typing import NDArray
 from odc.geo.geobox import GeoBox
 from pystac import Item
 from pystac_client.stac_api_io import StacApiIO
@@ -32,6 +33,7 @@ from terrascan.pipeline.s2 import BANDS, S2Stack, baseline_offset
 STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
 HALO_PX = 32
 MAX_CLOUD_COVER = 80
+WORLDCOVER_VERSION = "2.0.0"  # the 2021 map (spec §6.1)
 
 # Without these limits a server that stops answering blocks a read forever.
 STAC_TIMEOUT_S = (10.0, 60.0)  # connect, read
@@ -83,6 +85,8 @@ class ImageSource(Protocol):
     def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack: ...
 
     def load_s1(self, geobox: GeoBox, start: date, end: date) -> S1Stack: ...
+
+    def load_worldcover(self, geobox: GeoBox) -> NDArray[np.uint8]: ...
 
 
 def tile_geobox(tile: TileId, halo_px: int = HALO_PX) -> GeoBox:
@@ -196,6 +200,32 @@ class PlanetaryComputerSource:
             orbits=tuple(int(i.properties["sat:relative_orbit"]) for i in first),
             times=tuple(_item_time(i) for i in first),
         )
+
+    def load_worldcover(self, geobox: GeoBox) -> NDArray[np.uint8]:
+        """ESA WorldCover classes on the pixel grid. 0 where there is no data."""
+        items = [
+            i
+            for i in self._search(
+                "esa-worldcover", geobox, date(2021, 1, 1), date(2021, 12, 31), {}
+            )
+            if i.properties.get("esa_worldcover:product_version") == WORLDCOVER_VERSION
+        ]
+        if not items:
+            return np.zeros(geobox.shape, np.uint8)
+        odc.stac.configure_rio(cloud_defaults=True, **GDAL_HTTP_OPTIONS)
+        data = odc.stac.load(
+            items,
+            bands=["map"],
+            geobox=geobox,
+            groupby=lambda _item, _parsed, _index: 0,  # one map, from several 3-degree tiles
+            resampling="nearest",
+            nodata=0,
+            dtype="uint8",
+            patch_url=planetary_computer.sign,
+            pool=_pool(self.threads),
+        )
+        classes: NDArray[np.uint8] = data["map"].isel(time=0).to_numpy()
+        return classes
 
     def _search(
         self, collection: str, geobox: GeoBox, start: date, end: date, query: dict[str, Any]
