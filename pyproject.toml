@@ -44,6 +44,22 @@ strict = true
 warn_unreachable = true
 files = ["terrascan"]
 
+# Training dependencies (requirements-ml.txt). CI type-checks without them, so they are
+# skipped locally too: the result is the same with or without them installed.
+[[tool.mypy.overrides]]
+module = ["mlflow", "mlflow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "segmentation_models_pytorch", "segmentation_models_pytorch.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# torch types are Any (above), so torch.nn.Module and Dataset subclasses are of Any.
+[[tool.mypy.overrides]]
+module = ["terrascan.ml.torch_data", "terrascan.ml.train"]
+disallow_subclassing_any = false
+
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
