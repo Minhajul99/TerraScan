@@ -47,7 +47,7 @@ files = ["terrascan"]
 # Training dependencies (requirements-ml.txt). CI type-checks without them, so they are
 # skipped locally too: the result is the same with or without them installed.
 [[tool.mypy.overrides]]
-module = ["mlflow", "mlflow.*"]
+module = ["mlflow", "mlflow.*", "matplotlib", "matplotlib.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
