@@ -19,6 +19,9 @@ channels:
 dependencies:
   - python=3.13
   - pip
+  # OpenBLAS, not MKL: MKL brings llvm-openmp, whose libiomp5md.dll shadows PyTorch's
+  # own copy on Windows and stops torch from loading (ADR 0021).
+  - libblas=*=*openblas
   - gdal
   - rasterio
   - pyproj
