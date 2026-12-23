@@ -60,8 +60,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M3 Baselines
 
-- [ ] **T-3.1** MLflow tracking (local file store).
-- [ ] **T-3.2** Metrics module: mIoU, per-class IoU, F1, confusion matrix, ignore handling.
+- [x] **T-3.1** MLflow tracking (local file store). MLflow 3 uses a local SQLite file (ADR 0020).
+- [x] **T-3.2** Metrics module: mIoU, per-class IoU, F1, confusion matrix, ignore handling.
   Done: unit tests on hand-computed cases.
 - [ ] **T-3.3** Baseline 1: initial dNBR thresholds, evaluated on NL test fires.
 - [ ] **T-3.4** Baseline 2: Random Forest on the 25 features.
@@ -71,7 +71,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 ## M4 Models
 
 - [ ] **T-4.1** PyTorch datasets with paired pre/post augmentation.
-- [ ] **T-4.2** Optical U-Net training script (Colab/Kaggle). One full run logged.
+- [ ] **T-4.2** Optical U-Net training script (local GPU, ADR 0021). One full run logged.
 - [ ] **T-4.3** Optical sweep, max 10 runs.
 - [ ] **T-4.4** Radar U-Net training and a short sweep.
 - [ ] **T-4.5** Test-set evaluation on NL fires for all models. Gates G3 and G4 decided.
