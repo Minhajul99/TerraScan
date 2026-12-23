@@ -81,6 +81,18 @@ docker compose up -d         # local PostGIS on 127.0.0.1:5432
 alembic upgrade head         # create or update the tables
 python -m terrascan.labels.catalogue   # load the fires table from web services
 python -m terrascan.labels.selection   # choose the dataset fires (about 20 min, resumes if stopped)
+python -m terrascan.labels.chips       # training chips into data/chips/ (about 5 h, resumes if stopped)
+python -m terrascan.labels.splits      # freeze the splits into config/
+python -m terrascan.labels.report      # dataset report, docs/reviews/M2-dataset.md
+python -m terrascan.ml.normalise       # training statistics, config/normalisation.json
+python -m terrascan.ml.baselines       # dNBR, Random Forest and radar baselines into MLflow
+python -m terrascan.labels.handcheck sample   # 300 label pixels to check by eye (then: score)
+python -m terrascan.ml.train optical          # one U-Net run on the local GPU (or: radar)
+python -m terrascan.ml.sweep optical          # at most 10 runs; best by validation mIoU
+python -m terrascan.ml.evaluate OPTICAL_RUN RADAR_RUN   # test scores, gates G3 and G4
+python -m terrascan.ml.export optical RUN_ID  # ONNX, sha256 file, parity check
+python -m terrascan.ml.gate build             # then: register KIND, check KIND FILE
+mlflow ui --backend-store-uri sqlite:///data/mlflow/mlflow.db   # localhost only, never public
 pytest                       # all tests (integration ones skip without .env)
 pytest -m integration        # only tests that need Docker services
 ruff check . && ruff format .
