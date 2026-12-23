@@ -180,15 +180,18 @@ Use ε = 1e-6 in the denominators.
 ### 6.4 Splits  [ADR]
 
 - **Test:** every fire whose centroid is in NL, including Kingston 2025. Never used for training, tuning or normalisation stats.
-- **Validation:** 15% of the non-NL fires, chosen per fire (not per tile) and stratified by ecozone. A fire's ecozone is the ecozone of its centroid. In each ecozone, round(0.15 × n) fires go to validation, so an ecozone with few fires may get none. The M2 dataset report (T-2.7) lists fires per split per ecozone.
+- **Validation:** 15% of the non-NL fires, chosen per fire (not per tile) and stratified by ecozone. A fire's ecozone is the ecozone of its centroid. In each ecozone, round(0.15 × n) fires go to validation, with a half rounded up, so an ecozone with few fires may get none. The M2 dataset report (T-2.7) lists fires per split per ecozone.
 - **Train:** the rest.
 - The fire IDs for each split, the random seed and the catalogue version are frozen in `config/splits.toml` at the end of M2.
-- A fire's tiles all go to the same split, and any non-NL training tile within 10 km of an NL fire is dropped.
+- A fire's tiles all go to the same split, and any non-NL training or validation tile within 10 km of an NL fire is dropped (ADR 0019).
+- A tile used by fires in two splits stays only in the first of test, validation, train (ADR 0019).
+- Training and validation fires give at most 40 tiles each, NL test fires all their labelled tiles (ADR 0019).
 - Normalisation statistics and any class weights are computed from training tiles only.
 
 ### 6.5 Versioning
 
-- Chips and labels are tracked in DVC with an Azure Blob remote.
+- Chips and labels are tracked in DVC with an Azure Blob remote. A chip holds the composites and labels of one tile. `terrascan/pipeline/features.py` turns them into model channels, for training and for the worker alike (ADR 0019).
+- `config/splits.toml`, `config/split_tiles.csv` and `config/normalisation.json` are in git.
 - Each MLflow run logs the DVC hash, git SHA, config and metrics.
 
 ## 7. Models
@@ -200,7 +203,7 @@ Use ε = 1e-6 in the denominators.
 ### 7.2 Baseline 2: Random Forest
 
 - Per pixel, on the optical U-Net's input features (§7.3).
-- Class-balanced sample, max 50k pixels per class.
+- Class-balanced sample, max 50k pixels per class. Settings in ADR 0020. The model is not saved.
 
 ### 7.3 Main model: optical U-Net
 
@@ -209,12 +212,12 @@ Use ε = 1e-6 in the denominators.
 - **Output:** 5 logits (0 = ignore, 1–4 = severity).
 - **Loss:** cross-entropy (`ignore_index=0`, class-weighted) + Dice.
 - **Augmentations:** flips and 90° rotations, applied identically to pre and post. Small brightness jitter, applied identically to both.
-- Trained on Colab or Kaggle GPUs.
+- Trained on the developer's local GPU. Settings, sweeps and the input size are in ADR 0021.
 
 ### 7.4 Radar model: radar U-Net
 
 - The same architecture. Input: the 6 channels from §5.3. Output: 3 logits (ignore, unburned, burned).
-- **Radar baseline:** a threshold on the VH log ratio, tuned on validation. This is cheap and keeps the radar U-Net honest.
+- **Radar baseline:** a threshold on the VH log ratio, tuned on validation for the best mean IoU of Unburned and Burned, trying both sides (ADR 0020). This is cheap and keeps the radar U-Net honest.
 
 ### 7.5 Best-available layer
 
@@ -228,7 +231,8 @@ A source band records which sensor each pixel came from.
 
 ### 7.6 Export and serving
 
-- ONNX (opset ≥ 17), with a fixed 320 × 320 input. Parity with PyTorch argmax must be ≥ 99.9% on 20 test tiles.
+- ONNX (opset ≥ 17), with a fixed 320 × 320 input: the 256 × 256 tile plus a 32-pixel halo. Parity with PyTorch argmax must be ≥ 99.9% on 20 test tiles.
+- Weights and ONNX files are loaded only after their sha256 matches the record (ADR 0021).
 - Workers run ONNX Runtime on CPU.
 - Versions look like `sev-r34-1.0.0` and `sar-r34-1.0.0`. Both are pinned in config and stored with every result.
 
@@ -287,7 +291,9 @@ All test fires are in NL.
 | Radar U-Net burned/unburned IoU | > radar threshold baseline |
 | Per-class F1, confusion matrix | Reported |
 
-**CI model gate:** a fixed 50-tile regression set, drawn from validation fires and never from test fires. CI fails if mIoU drops by more than 0.01 against the registered model.
+Ignore pixels are left out. A labelled pixel without a prediction counts as a miss. Mean IoU averages the classes that occur (ADR 0020).
+
+**CI model gate:** a fixed 50-tile regression set, drawn from validation fires and never from test fires. CI fails if mIoU drops by more than 0.01 against the registered model in `config/models.toml` (ADR 0021).
 
 ### 9.2 Label quality check
 

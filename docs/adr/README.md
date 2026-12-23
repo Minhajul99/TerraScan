@@ -28,3 +28,6 @@ Rules:
 | [0016](0016-fire-catalogue.md) | Build the fire catalogue from web services, with dates from two sources | Accepted |
 | [0017](0017-fire-selection.md) | How fires are chosen for the dataset | Accepted |
 | [0018](0018-label-details.md) | Label details: earlier burns, smoke and land cover gaps | Proposed |
+| [0019](0019-training-chips.md) | Training chips, split details and statistics | Proposed |
+| [0020](0020-evaluation-and-baselines.md) | Evaluation rules and baseline details | Proposed |
+| [0021](0021-model-training.md) | Train the U-Nets locally; export and the model gate | Proposed |
