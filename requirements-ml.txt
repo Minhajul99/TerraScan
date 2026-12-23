@@ -3,8 +3,10 @@
 #
 #   pip install -r requirements-ml.txt
 #
-# On Colab or Kaggle, install the GPU build of torch that matches the runtime
-# first, then this file.
+# For the GPU, install the CUDA build of torch first (ADR 0021), then this file:
+#
+#   pip install --index-url https://download.pytorch.org/whl/cu134 \
+#       --extra-index-url https://pypi.org/simple "torch==2.16.0+cu134" torchvision
 
 -r requirements.txt
 
