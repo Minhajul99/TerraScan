@@ -145,6 +145,35 @@ def land_cover_ignore(land_cover: NDArray[np.uint8]) -> Mask:
     return np.isin(land_cover, (WORLDCOVER_NO_DATA, WORLDCOVER_WATER))
 
 
+def check_label_windows(post: Window, extended: Window) -> None:
+    """Labels must never use an image of the model's post window (ADR 0011)."""
+    if extended.start <= post.end:
+        raise ValueError(f"extended window {extended} overlaps the post window {post}")
+
+
+def labels_from_composites(
+    pre: s2.S2Composite,
+    extended: s2.S2Composite,
+    land_cover: NDArray[np.uint8],
+    perimeter: BaseGeometry,
+    geobox: GeoBox,
+    earlier: s2.S2Composite | None = None,
+) -> FireLabels:
+    """Labels of one fire on one pixel grid, from composites already made.
+
+    perimeter is in the CRS of the grid. earlier is the composite of the EARLIER_BURNS
+    window, if the fire has one.
+    """
+    nbr_pre = label_nbr(pre)
+    extended_dnbr = dnbr(nbr_pre, label_nbr(extended))
+    ignore = land_cover_ignore(land_cover)
+    if earlier is not None:
+        ignore |= earlier_burn(label_nbr(earlier), nbr_pre, ignore)
+    inside, ring = perimeter_masks(perimeter, geobox)
+    optical = optical_labels(extended_dnbr, inside, ring, ignore)
+    return FireLabels(optical, radar_labels(optical))
+
+
 def build_labels(
     source: ImageSource,
     geobox: GeoBox,
@@ -154,23 +183,22 @@ def build_labels(
     extended: Window,
     earlier: Window | None = None,
 ) -> FireLabels:
-    """Labels of one fire on one pixel grid.
+    """Labels of one fire on one pixel grid, loading the composites.
 
     source must load LABEL_BANDS. perimeter is in the CRS of the grid. post is the initial
     post window: it is only used to check that no label comes from the model's images.
     earlier is the reference window of EARLIER_BURNS, if the fire has one.
     """
-    if extended.start <= post.end:
-        raise ValueError(f"extended window {extended} overlaps the post window {post}")
+    check_label_windows(post, extended)
 
-    def nbr_of(window: Window) -> FloatArray:
-        return label_nbr(s2.composite(source.load_s2(geobox, window.start, window.end)))
+    def view(window: Window) -> s2.S2Composite:
+        return s2.composite(source.load_s2(geobox, window.start, window.end))
 
-    nbr_pre = nbr_of(pre)
-    extended_dnbr = dnbr(nbr_pre, nbr_of(extended))
-    ignore = land_cover_ignore(source.load_worldcover(geobox))
-    if earlier is not None:
-        ignore |= earlier_burn(nbr_of(earlier), nbr_pre, ignore)
-    inside, ring = perimeter_masks(perimeter, geobox)
-    optical = optical_labels(extended_dnbr, inside, ring, ignore)
-    return FireLabels(optical, radar_labels(optical))
+    return labels_from_composites(
+        view(pre),
+        view(extended),
+        source.load_worldcover(geobox),
+        perimeter,
+        geobox,
+        None if earlier is None else view(earlier),
+    )
