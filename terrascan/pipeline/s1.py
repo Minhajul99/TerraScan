@@ -73,6 +73,11 @@ def _median_db(stack: S1Stack, use: NDArray[np.bool_]) -> dict[str, FloatArray]:
     return result
 
 
+def window_composite(stack: S1Stack) -> dict[str, FloatArray]:
+    """Median of every pass in the stack, in dB. NaN everywhere without passes."""
+    return _median_db(stack, np.ones(len(stack.orbits), dtype=np.bool_))
+
+
 def change(pre: S1Stack, post: S1Stack) -> S1Change:
     """Composite both windows from one orbit, or from all passes if no orbit is shared."""
 
