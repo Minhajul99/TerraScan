@@ -1,0 +1,93 @@
+"""Golden test of the merge: a job of 4 tiles (spec §10.5, T-5.10).
+
+The tiles hold a pattern that can be counted by hand:
+- A (north-west): High, sure. B (north-east): Low, sure in the west half, unsure in the east.
+- C (south-west): Burned with unknown severity, from radar. D (south-east): no result.
+The polygon covers everything but the outer 100 pixels on each side.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import rasterio
+from shapely.geometry import box
+
+from terrascan.grid.tiling import TileId, tile_bounds
+from terrascan.pipeline.source import tile_geobox
+from terrascan.pipeline.storage import Storage
+from terrascan.worker.merge import MergeSpec, TileFiles, merge_rasters
+
+A, B = TileId(32622, 133, 2072), TileId(32622, 134, 2072)
+C, D = TileId(32622, 133, 2071), TileId(32622, 134, 2071)
+INSET = 1000.0  # 100 pixels
+
+
+def write(storage: Storage, tile: TileId, layer: str, value: int, sure: np.ndarray) -> str:
+    path = f"tiles/{tile}/x/{layer}.tif"
+    data = np.stack([np.full((256, 256), value, np.uint8), sure.astype(np.uint8)])
+    storage.write_raster(path, data, tile_geobox(tile, halo_px=0), nodata=0)
+    return path
+
+
+@pytest.fixture
+def spec(tmp_path: Path) -> MergeSpec:
+    storage = Storage(tmp_path)
+    sure = np.full((256, 256), 90)
+    half = sure.copy()
+    half[:, 128:] = 49
+    files = []
+    for tile, value, source, certainty in ((A, 4, 1, sure), (B, 2, 1, half), (C, 5, 2, sure)):
+        optical = value if source == 1 else 0  # C has no clear optical view
+        files.append(
+            TileFiles(
+                tile_id=str(tile),
+                severity=write(storage, tile, "severity", optical, certainty),
+                radar=write(storage, tile, "radar", 2, sure),
+                best=write(storage, tile, "best", value, certainty),
+                source=write(storage, tile, "source", source, sure),
+            )
+        )
+    minx, miny, _, _ = tile_bounds(C)
+    _, _, maxx, maxy = tile_bounds(B)
+    area = box(minx + INSET, miny + INSET, maxx - INSET, maxy - INSET)
+    return MergeSpec("job-1", 32622, area.wkb, tuple(files), ("s1", "s2"), str(tmp_path))
+
+
+def test_area_per_class(spec: MergeSpec) -> None:
+    out = merge_rasters(spec)
+    # Inside the polygon a tile has 156 x 156 pixels of 100 m2. In B, 128 of the 156 columns
+    # are sure: the polygon ends 100 pixels before the eastern edge.
+    full, sure = 156 * 156 / 1e4, 128 * 156 / 1e4
+    assert out.stats == {
+        1: (0.0, 0.0),
+        2: (pytest.approx(sure), pytest.approx(full - sure)),
+        3: (0.0, 0.0),
+        4: (pytest.approx(full), 0.0),
+        5: (pytest.approx(full), 0.0),
+    }
+
+
+def test_mosaic_and_clip(spec: MergeSpec, tmp_path: Path) -> None:
+    out = merge_rasters(spec)
+    assert out.paths == {
+        name: f"jobs/job-1/{name}.tif" for name in ("severity", "radar", "best", "source")
+    }
+    with rasterio.open(tmp_path / out.paths["best"]) as file:
+        classes = file.read(1)
+        assert file.tags(ns="IMAGE_STRUCTURE")["LAYOUT"] == "COG"
+        minx, miny, _, _ = tile_bounds(C)
+        _, _, maxx, maxy = tile_bounds(B)
+        assert tuple(file.bounds) == (minx, miny, maxx, maxy)
+    expected = np.zeros((512, 512), np.uint8)
+    expected[100:256, 100:256] = 4
+    expected[100:256, 256:412] = 2
+    expected[256:412, 100:256] = 5
+    np.testing.assert_array_equal(classes, expected)
+
+
+def test_a_layer_of_an_unused_sensor_is_left_out(spec: MergeSpec) -> None:
+    out = merge_rasters(
+        MergeSpec(spec.job_id, spec.epsg, spec.area_wkb, spec.tiles, ("s1",), spec.storage)
+    )
+    assert "severity" not in out.paths
