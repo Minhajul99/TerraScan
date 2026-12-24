@@ -29,9 +29,10 @@ from shapely.geometry.base import BaseGeometry
 
 from terrascan.grid.tiling import TileId, tiles_covering_utm, utm_epsg
 from terrascan.labels import severity
+from terrascan.logs import hide_signatures
 from terrascan.pipeline import s1, s2
 from terrascan.pipeline.isolate import IsolatedTimeoutError, run_isolated
-from terrascan.pipeline.source import PlanetaryComputerSource, hide_signatures, tile_geobox
+from terrascan.pipeline.source import PlanetaryComputerSource, tile_geobox
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window, fire_windows, previous_year
 
