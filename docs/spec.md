@@ -92,10 +92,10 @@ A job has a **pre window** and a **post window**, each given as `[start, end]` d
 **Season rule:**
 
 - Seasons by month: Winter (Nov–Apr), Spring (May), Summer (Jun–Sep), Autumn (Oct).
-- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the post window's dates in the previous year**, which the proposal calls for. A window's season is the season of its middle day (ADR 0017).
+- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the post window's dates in the previous year** (or the latest year that is before the fire), which the proposal calls for. A window's season is the season of its middle day (ADR 0017).
 - If either window is in Winter, an extra warning says that snow and frozen ground make results unreliable.
 
-**Fallback:** if a pre window tile has < 1 clear Sentinel-2 observation, the worker retries with the same dates in the previous year. It records `pre_fallback=true` on the tile.
+**Fallback:** if a pre window tile has on average < 1 clear Sentinel-2 observation per pixel, the worker retries with the same dates in the previous year. It records `pre_fallback=true` on the tile.
 
 ### 5.2 Sentinel-2 composite  [ADR]
 
@@ -347,27 +347,30 @@ UPDATE job_tiles SET status='claimed', claimed_by=$worker, lease_until=now()+int
 WHERE id IN (
   SELECT id FROM job_tiles
   WHERE status IN ('pending','retry') AND next_attempt_at <= now()
-  ORDER BY job_id, id
+  ORDER BY id
   LIMIT $n
   FOR UPDATE SKIP LOCKED)
 RETURNING *;
 ```
 
-- **Lease reaper:** runs every 60 s in each worker, and resets expired `claimed` rows to `retry`.
-- **Retry:** up to 3 attempts with backoff of 30 s, 2 min and 8 min. After that, `dead` with the error stored.
+- **Order:** task ids count up, so the oldest job is served first (ADR 0022).
+- **Lease reaper:** runs every 60 s in each worker, and resets expired `claimed` rows to `retry`, or to `dead` after 3 attempts.
+- **Retry:** up to 3 attempts, with waits of 30 s and 2 min between them. After that, `dead` with the error stored.
+- **Time limit:** each tile runs in a process of its own, which is killed after 4 minutes (ADR 0023).
 - **Idempotent:** deterministic blob paths, then upsert.
 - **Concurrency:** 4 tasks per replica, max 2 replicas.
-- **Merge trigger:** the worker that finishes the last task triggers the merge, checked in the same transaction as its status update.
+- **Merge trigger:** workers look for unfinished jobs without open tasks and claim them, with a lease and up to 3 attempts (ADR 0023). This includes jobs whose tiles all came from the cache.
 
 ### 10.4 Caches  [ADR]
 
 | Cache | Key | Content |
 |-------|-----|---------|
-| `composites` | (tile_id, sensor, window_start, window_end, pipeline_version) | S2: 10 bands + obs count + smoke mask. S1: 4 dB bands + orbit info. |
+| `composites` | (tile_id, sensor, window_start, window_end, orbit, pipeline_version) | S2: 10 bands + obs count + smoke mask. S1: 2 dB bands (VV, VH). |
 | `tile_results` | (tile_id, pre window, post window, sensors, sev_model_version, sar_model_version, pipeline_version) | Severity, radar and best-available class COGs, plus max probability |
 
 - The composite cache lets jobs that share a pre window reuse it.
-- At job creation, tiles with a matching `tile_results` row are marked `done`.
+- `orbit` is the Sentinel-1 relative orbit, which depends on both windows of a job (§5.3). It is empty for Sentinel-2, and for Sentinel-1 when passes from all orbits were used (ADR 0022). The worker chooses the orbit before it looks in the composite cache.
+- At job creation, tiles with a matching `tile_results` row are marked `done`, if that row was computed at least 5 days after the post window ended (ADR 0023).
 - `pipeline_version` is a constant in `terrascan/pipeline/version.py`. Bump it whenever composite or preprocessing output changes.
 - **Freshness caveat:** a post window that ends today can gain new scenes later. Composites are therefore cached only if `window_end <= today − 5 days`. Otherwise they are recomputed.
 
@@ -382,7 +385,8 @@ RETURNING *;
 ### 10.6 Blob layout
 
 ```
-composites/{tile_id}/{sensor}/{start}_{end}/{pipeline_version}/composite.tif
+composites/{tile_id}/s2/{start}_{end}/{pipeline_version}/composite.tif
+composites/{tile_id}/s1/{start}_{end}/{orbit|mixed}/{pipeline_version}/composite.tif
 tiles/{tile_id}/{cache_hash}/{severity|radar|best|source}.tif
 jobs/{job_id}/{severity|radar|best|source}.tif
 models/{model_version}/model.onnx | normalization.json | card.md | sha256.txt
@@ -403,10 +407,10 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `users` | id (uuid), entra_oid, created_at |
 | `areas` | id, user_id, name, geom |
 | `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
-| `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, created_at, finished_at |
+| `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, merge_attempts, merge_lease_until, traceparent, created_at, finished_at (ADR 0023) |
 | `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error |
-| `composites` | cache key (§10.4), path, obs_count_mean, pre_fallback, mixed_geometry |
-| `tile_results` | cache key (§10.4), paths |
+| `composites` | id, cache key (§10.4), path, obs_count_mean, mixed_geometry, newest (ADR 0022) |
+| `tile_results` | id, cache key (§10.4), paths, pre_fallback, mixed_geometry, s1_newest, s2_newest, computed_at (ADR 0022, ADR 0023) |
 | `results` | job_id, severity_path, radar_path, best_path, source_path |
 | `severity_stats` | job_id, class, area_km2, uncertain_km2 |
 | `severity_polygons` | job_id, class, geom |
@@ -414,7 +418,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `assets_roads` | id, osm_id, highway, source_date, geom |
 | `affected_assets` | job_id, asset_type, asset_id, class, length_km (roads), geom |
 | `recovery` | job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction |
-| `model_versions` | id, kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, active |
+| `model_versions` | id (the version name), kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, active |
 
 Migrations use Alembic.
 
@@ -450,8 +454,8 @@ Every owned resource returns 404 to a non-owner.
 
 **Limits (configurable):**
 
-- Per user: 10 jobs/day, 2 running at once, 60 requests/min.
-- Global: 100 jobs/day. Over the limit returns 429 `daily_limit`.
+- Per user: 10 jobs in 24 hours, 2 running at once, 60 requests/min. Map tiles have their own limit of 1,200/min (ADR 0023).
+- Global: 100 jobs in 24 hours. Over the limit returns 429 `daily_limit`.
 
 ## 13. Non-functional requirements
 
@@ -533,9 +537,10 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 - No public endpoint (VNet, or a firewall limited to the Container Apps environment). TLS is required.
 - Roles:
-  - `terrascan_migrate`: DDL.
-  - `terrascan_api`: DML on app tables.
-  - `terrascan_worker`: DML on queue, cache and results tables.
+  - `terrascan_migrate`: owns the tables and runs the migrations.
+  - `terrascan_api`: reads all tables. Inserts and updates users, areas, jobs and job tiles only.
+  - `terrascan_worker`: reads jobs, fires, assets and model versions. Writes job progress, the queue, cache and results tables. No access to users or areas.
+- The roles cannot log in. Logins are members of one role (ADR 0022).
 - No app connects as admin.
 
 ### 15.8 Supply chain and build
