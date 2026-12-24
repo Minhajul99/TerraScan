@@ -5,7 +5,6 @@
 #
 # Not listed yet, because Dependabot reports an error when the files don't exist:
 #   - npm: add with the frontend (T-7.1)
-#   - docker: add with the first Dockerfile (T-8.2)
 version: 2
 
 updates:
@@ -53,4 +52,16 @@ updates:
       # PostgreSQL 16 and PostGIS 3.6 are fixed choices (ADR 0001, ADR 0014).
       # Only rebuilt images of the same version are proposed.
       - dependency-name: postgis/postgis
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # The Python base image in the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Python 3.13 is a fixed choice. Only rebuilt images of it are proposed.
+      - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
