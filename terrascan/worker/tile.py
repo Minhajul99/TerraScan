@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -123,11 +123,22 @@ def load_model(storage: Storage, ref: ModelRef, threads: int) -> OnnxModel:
     return OnnxModel(storage.resolve(model_path(ref.version)), ref.sha256, threads)
 
 
+class CompositeSpec(Protocol):
+    """What Composites needs to know about a task."""
+
+    @property
+    def cached(self) -> tuple[CachedComposite, ...]: ...
+    @property
+    def pipeline_version(self) -> str: ...
+    @property
+    def today(self) -> date: ...
+
+
 @dataclass
-class _Composites:
+class Composites:
     """Composites of one tile, from the cache where possible."""
 
-    spec: TileSpec
+    spec: CompositeSpec
     source: ImageSource
     storage: Storage
     tile: TileId
@@ -229,7 +240,7 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
     storage = Storage(Path(spec.storage))
     tile = TileId.parse(spec.tile_id)
     geobox = tile_geobox(tile)
-    composites = _Composites(spec, source, storage, tile, geobox)
+    composites = Composites(spec, source, storage, tile, geobox)
     empty = np.zeros((TILE_PX, TILE_PX), np.uint8)
     severity: Prediction = empty, empty.astype(np.float32)
     radar: Prediction = severity
@@ -301,5 +312,8 @@ def usable_cache(
     entries: Sequence[CachedComposite], pre: Window, post: Window
 ) -> tuple[CachedComposite, ...]:
     """The composites a tile with these windows can need."""
-    wanted = (pre, post, previous_year(pre))
-    return tuple(e for e in entries if e.window in wanted)
+    return in_windows(entries, pre, post, previous_year(pre))
+
+
+def in_windows(entries: Sequence[CachedComposite], *windows: Window) -> tuple[CachedComposite, ...]:
+    return tuple(e for e in entries if e.window in windows)
