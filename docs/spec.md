@@ -250,16 +250,16 @@ Not in v1. Since optical and radar are already co-registered on the same grid, f
 
 - **Buildings:** OSM building footprints for NL (Geofabrik extract). Microsoft Canadian Building Footprints for NL are also loaded. Where an OSM footprint and a Microsoft footprint overlap (> 50% of the smaller), only OSM is kept. The source is recorded per building.
   - Reason: OSM building coverage in rural NL is incomplete (proposal risk table), and Microsoft footprints fill gaps. Both are ODbL.
-- **Roads:** OSM `highway=*` ways for NL, except `footway`, `path`, `steps` and `cycleway`.
+- **Roads:** OSM `highway=*` ways for NL, except `footway`, `path`, `steps`, `cycleway`, `corridor`, `proposed` and `construction` (ADR 0024).
 - Loaded into PostGIS (`assets_buildings`, `assets_roads`), reprojected to EPSG:4326 for storage. Area and length are computed as geography.
 - Each load records its source date. The UI and report show it.
-- Jobs outside NL return `exposure: "not_available"` in v1.
+- Jobs outside NL return `exposure: "not_available"` with a reason in v1. So do jobs without asset data, because an empty list would say that nothing was affected (ADR 0024).
 
 ### 8.2 Exposure step
 
 Runs after the merge.
 
-1. Polygonise the best-available layer into `severity_polygons(job_id, class, geom)` (8-connectivity, no smoothing).
+1. Polygonise the burned classes of the best-available layer into `severity_polygons(job_id, class, geom)` (4-connectivity, no smoothing, uncertain pixels included; ADR 0024).
 2. **Buildings:** buffer each footprint by 10 m (one pixel). Its severity is the **maximum** class it touches, with Burned-unknown ranked between Low and Moderate. Max is conservative, which suits "likely affected".
 3. **Roads:** intersect with the severity polygons and store km per class per road segment.
 4. Store results in `affected_assets` (buildings: count by class; roads: km by class).
@@ -273,8 +273,8 @@ Runs after the merge.
 ### 8.4 Recovery
 
 - A **recovery job** takes a finished severity job and a list of years (fire year + 1 to today).
-- Each tile and year becomes a task: a summer (15 Jun–15 Sep) Sentinel-2 composite, then mean NDVI and NBR per severity class, plus an **unburned control ring** (0.5–2 km outside the burned area, WorldCover forest only).
-- **Recovery index** per year = burned-class mean NBR / control mean NBR. 1.0 means back to the level of the surrounding forest.
+- Each tile and year becomes a task: a summer (15 Jun–15 Sep) Sentinel-2 composite, then mean NDVI and NBR per severity class, plus an **unburned control ring** (0.5–2 km outside the burned area, WorldCover forest only, outside all known fire perimeters; ADR 0024).
+- **Recovery index** per year and class = burned-class mean NBR / control mean NBR. 1.0 means back to the level of the surrounding forest. It is empty without at least 1 ha of clear control forest.
 - Results go to `recovery(job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction)`.
 - Only same-season composites are compared, which the proposal requires.
 
@@ -329,7 +329,7 @@ Reject with HTTP 422:
 - `job_type`: `severity` or `recovery`.
 - Status: `queued -> running -> merging -> [exposure ->] succeeded | partial | failed`.
   - `partial`: some tiles are dead, and the rest are merged. The map marks the missing tiles.
-  - `failed`: no tiles succeeded, or the merge failed.
+  - `failed`: no tiles succeeded, or the merge failed. A failed exposure step does not fail the job (ADR 0024).
 
 ### 10.3 Queue and workers
 
@@ -408,15 +408,15 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `areas` | id, user_id, name, geom |
 | `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
 | `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, merge_attempts, merge_lease_until, traceparent, created_at, finished_at (ADR 0023) |
-| `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error |
+| `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error, stats (recovery sums, ADR 0024) |
 | `composites` | id, cache key (§10.4), path, obs_count_mean, mixed_geometry, newest (ADR 0022) |
 | `tile_results` | id, cache key (§10.4), paths, pre_fallback, mixed_geometry, s1_newest, s2_newest, computed_at (ADR 0022, ADR 0023) |
-| `results` | job_id, severity_path, radar_path, best_path, source_path |
+| `results` | job_id, severity_path, radar_path, best_path, source_path, exposure, osm_date, msft_date (ADR 0024) |
 | `severity_stats` | job_id, class, area_km2, uncertain_km2 |
 | `severity_polygons` | job_id, class, geom |
 | `assets_buildings` | id, source (osm/msft), source_id, source_date, geom |
 | `assets_roads` | id, osm_id, highway, source_date, geom |
-| `affected_assets` | job_id, asset_type, asset_id, class, length_km (roads), geom |
+| `affected_assets` | job_id, asset_type, asset_id, class, source, length_km (roads), geom |
 | `recovery` | job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction |
 | `model_versions` | id (the version name), kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, active |
 
