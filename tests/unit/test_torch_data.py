@@ -112,3 +112,11 @@ def test_dataset_items(tmp_path: Path) -> None:
     assert labels.dtype == torch.int64 and labels.shape == (4, 4)
     assert torch.equal(data[0][0], inputs)  # same epoch, same augmentation
     assert len(data) == 2
+    sampler = td.EpochSampler(len(data), seed=3)
+    epoch_zero = list(sampler)
+    sampler.set_epoch(1)
+    epoch_one = list(sampler)
+    assert sorted(epoch_zero) == [0, 1] and sorted(epoch_one) == [2, 3]
+    assert epoch_one == list(sampler)  # the same epoch always gives the same order
+    changed = [not torch.equal(data[n + 2][0], data[n][0]) for n in range(2)]
+    assert any(changed)  # a later epoch augments the same chip differently

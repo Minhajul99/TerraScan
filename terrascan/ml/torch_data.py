@@ -7,7 +7,7 @@ factor, which leaves NDVI, NBR and dNBR as they were.
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -15,7 +15,7 @@ from typing import Literal
 import numpy as np
 import torch
 from numpy.typing import NDArray
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
 
 from terrascan.ml.dataset import Chip, load_chip
 from terrascan.pipeline.features import OPTICAL_CHANNELS, RADAR_CHANNELS
@@ -92,18 +92,44 @@ class ChipDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         self.normaliser = normaliser
         self.augmented = augmented
         self.seed = seed
-        self.epoch = 0  # set by the training loop, so each epoch augments differently
 
     def __len__(self) -> int:
         return len(self.paths)
 
-    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def __getitem__(self, key: int) -> tuple[torch.Tensor, torch.Tensor]:
+        # The key is epoch * len(self) + index (see EpochSampler), so each epoch augments
+        # differently. A plain index is epoch 0.
+        epoch, index = divmod(key, len(self.paths))
         values, labels = inputs_and_labels(load_chip(self.paths[index]), self.kind)
         if self.augmented:
-            key = f"{self.seed}|{self.epoch}|{index}".encode()
-            rng = np.random.default_rng(int(hashlib.sha256(key).hexdigest()[:8], 16))
+            key_text = f"{self.seed}|{epoch}|{index}".encode()
+            rng = np.random.default_rng(int(hashlib.sha256(key_text).hexdigest()[:8], 16))
             values, labels = augment(values, labels, self.kind, rng)
         return (
             torch.from_numpy(self.normaliser.apply(values)),
             torch.from_numpy(labels.astype(np.int64)),
         )
+
+
+class EpochSampler(Sampler[int]):
+    """Shuffles the chips each epoch and passes the epoch to the dataset inside each key.
+
+    DataLoader workers keep their own copy of the dataset for the whole run, so setting an
+    attribute on the dataset in the training loop never reaches them. The sampler runs in the
+    main process, and each key it yields is epoch * size + index.
+    """
+
+    def __init__(self, size: int, seed: int) -> None:
+        self.size = size
+        self.seed = seed
+        self.epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        return self.size
+
+    def __iter__(self) -> Iterator[int]:
+        order = np.random.default_rng([self.seed, self.epoch]).permutation(self.size)
+        return iter((self.epoch * self.size + order).tolist())

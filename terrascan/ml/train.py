@@ -24,7 +24,7 @@ from torch.utils.data import DataLoader
 
 from terrascan.ml.metrics import Confusion
 from terrascan.ml.models import CLASSES, Kind, build_model, to_classes
-from terrascan.ml.torch_data import ChipDataset, Normaliser
+from terrascan.ml.torch_data import ChipDataset, EpochSampler, Normaliser
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = ROOT / "data" / "models"
@@ -115,10 +115,8 @@ def train(config: TrainConfig) -> dict[str, Any]:  # pragma: no cover - needs ch
         "pin_memory": device.type == "cuda",
         "persistent_workers": config.workers > 0,
     }
-    generator = torch.Generator().manual_seed(config.seed)
-    train_loader = DataLoader(
-        train_set, shuffle=True, drop_last=True, generator=generator, **loader_args
-    )
+    sampler = EpochSampler(len(train_set), config.seed)
+    train_loader = DataLoader(train_set, sampler=sampler, drop_last=True, **loader_args)
     valid_loader = DataLoader(valid_set, shuffle=False, **loader_args)
 
     model = build_model(config.kind).to(device)
@@ -144,7 +142,7 @@ def train(config: TrainConfig) -> dict[str, Any]:  # pragma: no cover - needs ch
         folder.mkdir(parents=True, exist_ok=True)
         for epoch in range(config.epochs):
             started = time.perf_counter()
-            train_set.epoch = epoch
+            sampler.set_epoch(epoch)
             model.train()
             losses = []
             for inputs, labels in train_loader:
