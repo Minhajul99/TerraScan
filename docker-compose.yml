@@ -14,5 +14,85 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # The app services start with: docker compose --profile app up -d --build
+  # Without the profile only the database starts, for development outside containers.
+  api:
+    profiles: [app]
+    build: .
+    image: terrascan:local
+    command: ["python", "-m", "terrascan.api"]
+    environment:
+      ENV: local
+      TERRASCAN_DATABASE_HOST: db
+      TERRASCAN_OTEL: ${TERRASCAN_OTEL:-}
+      # Only this app's own login. The admin password never enters these containers.
+      TERRASCAN_API_DATABASE_URL: ${TERRASCAN_API_DATABASE_URL:-}
+      AUTH_DISABLED: ${AUTH_DISABLED:-false}
+      TERRASCAN_AUTH_ISSUER: ${TERRASCAN_AUTH_ISSUER:-}
+      TERRASCAN_AUTH_AUDIENCE: ${TERRASCAN_AUTH_AUDIENCE:-}
+      TERRASCAN_AUTH_JWKS_URL: ${TERRASCAN_AUTH_JWKS_URL:-}
+      TERRASCAN_TITILER_URL: http://titiler:8000
+      TERRASCAN_API_HOST: 0.0.0.0   # inside the container, the port below is localhost only
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [default, tiles]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  worker:
+    profiles: [app]
+    build: .
+    image: terrascan:local
+    command: ["python", "-m", "terrascan.worker"]
+    environment:
+      TERRASCAN_DATABASE_HOST: db
+      TERRASCAN_OTEL: ${TERRASCAN_OTEL:-}
+      TERRASCAN_WORKER_DATABASE_URL: ${TERRASCAN_WORKER_DATABASE_URL:-}
+      TERRASCAN_STORAGE_DIR: /data
+    volumes:
+      - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data
+    init: true                # passes the stop signal on and collects ended child processes
+    stop_grace_period: 30s    # time to give its tasks back
+    depends_on:
+      db: {condition: service_healthy}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  # TiTiler opens any URL it is given (spec §15.4). So: no port, a network without internet
+  # access that only the API shares, and the files read-only.
+  titiler:
+    profiles: [app]
+    image: ghcr.io/developmentseed/titiler:2.5.1@sha256:c71447aad4d9fe3ad3917863c840f619cf70ca0fc9df9307a59e1989807fa576
+    environment:
+      PORT: "8000"
+      WEB_CONCURRENCY: "2"
+      GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+    volumes:
+      - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro
+    networks: [tiles]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+networks:
+  default:
+  tiles:
+    internal: true
+
 volumes:
   pgdata:
