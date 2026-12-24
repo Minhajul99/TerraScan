@@ -115,3 +115,20 @@ def tiles_covering(geom_wgs84: BaseGeometry, max_tiles: int = MAX_TILES_PER_JOB)
 
     geom_utm = shapely.transform(geom_wgs84, reproject)
     return GridCover(epsg, geom_utm, tiles_covering_utm(geom_utm, epsg, max_tiles))
+
+
+def tile_box_lonlat(tile: TileId) -> tuple[float, float, float, float]:
+    """West, south, east and north of a box in degrees that holds the whole tile."""
+    to_lonlat = Transformer.from_crs(tile.epsg, 4326, always_xy=True)
+    west, south, east, north = to_lonlat.transform_bounds(*tile_bounds(tile))
+    return west, south, east, north
+
+
+def tiles_near(geom_wgs84: BaseGeometry, epsg: int, distance_m: float) -> list[TileId]:
+    """Tiles within a distance of the geometry, in the UTM zone of an existing job."""
+    to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
+    utm = shapely.transform(
+        geom_wgs84, lambda xy: np.column_stack(to_utm.transform(xy[:, 0], xy[:, 1]))
+    )
+    # Not limited: the geometry was checked when the job was made, and the margin is small.
+    return tiles_covering_utm(shapely.buffer(utm, distance_m), epsg, max_tiles=10_000)
