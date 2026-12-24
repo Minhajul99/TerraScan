@@ -1,11 +1,13 @@
 # Registered models (spec §7.6, §9.1). Written by python -m terrascan.ml.gate register.
 
 [optical]
+mlflow_run_id = "120f6f0998b5448caa2fb57a6df1230e"
 onnx_sha256 = "8f7d1babb4dd2c35e17726eb9de70d4e7910124a18a9b2ab5057d1bde6fe376b"
 regression_mIoU = 0.5886
 version = "sev-r34-1.0.0"
 
 [radar]
+mlflow_run_id = "c1db29b20e9e4f4c80d305c0e6843872"
 onnx_sha256 = "5252e9a66cf79e6cd97b54d047938330f5d5312f63600d47b4fd16565f95049d"
 regression_mIoU = 0.6683
 version = "sar-r34-1.0.0"
