@@ -61,6 +61,7 @@ class NewJob(BaseModel):
 
 class TileStatus(BaseModel):
     tile_id: str
+    year: int | None  # recovery jobs have one task per tile and year
     status: Literal["waiting", "running", "done", "failed"]
     outline: list[tuple[float, float]]  # corners in longitude and latitude
 
@@ -68,6 +69,7 @@ class TileStatus(BaseModel):
 class JobOut(BaseModel):
     id: uuid.UUID
     job_type: str
+    parent_job_id: uuid.UUID | None  # the severity job that a recovery job follows
     status: str
     geometry: dict[str, Any]
     fire_start: date
@@ -119,7 +121,9 @@ def owned_job(db: Session, job_id: uuid.UUID, user: CurrentUser) -> Job:
 
 def describe(db: Session, job: Job) -> JobOut:
     tiles = db.execute(
-        select(JobTile.tile_id, JobTile.status).where(JobTile.job_id == job.id).order_by(JobTile.id)
+        select(JobTile.tile_id, JobTile.year, JobTile.status)
+        .where(JobTile.job_id == job.id)
+        .order_by(JobTile.id)
     ).all()
     statuses = [_TILE_STATUS[t.status] for t in tiles]
 
@@ -129,6 +133,7 @@ def describe(db: Session, job: Job) -> JobOut:
     return JobOut(
         id=job.id,
         job_type=job.job_type,
+        parent_job_id=job.parent_job_id,
         status=job.status,
         geometry=mapping(to_shape(job.geom)),
         fire_start=job.fire_start,
@@ -144,7 +149,10 @@ def describe(db: Session, job: Job) -> JobOut:
         tiles_failed=statuses.count("failed"),
         tiles=[
             TileStatus(
-                tile_id=t.tile_id, status=status, outline=tile_outline(TileId.parse(t.tile_id))
+                tile_id=t.tile_id,
+                year=t.year,
+                status=status,
+                outline=tile_outline(TileId.parse(t.tile_id)),
             )
             for t, status in zip(tiles, statuses, strict=True)
         ],
@@ -160,7 +168,11 @@ def describe(db: Session, job: Job) -> JobOut:
     )
 
 
-def _check_limits(db: Session, user: CurrentUser, settings: ApiSettings) -> None:
+def lock_job_creation(db: Session) -> None:
+    db.execute(select(func.pg_advisory_xact_lock(_CREATE_LOCK)))
+
+
+def check_limits(db: Session, user: CurrentUser, settings: ApiSettings) -> None:
     """Jobs per day and running jobs (spec §12). Call it with the lock held."""
     recent = Job.created_at > func.now() - timedelta(days=1)
 
@@ -232,8 +244,8 @@ def start_job(
         sessions() as db,
         db.begin(),
     ):
-        db.execute(select(func.pg_advisory_xact_lock(_CREATE_LOCK)))
-        _check_limits(db, user, request.app.state.settings)
+        lock_job_creation(db)
+        check_limits(db, user, request.app.state.settings)
         models = _active_models(db, sensors)
         job = Job(
             user_id=user.id,
@@ -301,8 +313,10 @@ class SeverityOut(BaseModel):
 
 
 def ready_job(db: Session, job_id: uuid.UUID, user: CurrentUser) -> Job:
-    """An owned job that has a map."""
+    """An owned severity job that has a map."""
     job = owned_job(db, job_id, user)
+    if job.job_type != "severity":
+        raise ApiError(404, "not_found", "A recovery job has no map of its own.")
     if job.status not in ("succeeded", "partial"):
         raise ApiError(409, "not_finished", "This job has no result yet.", {"status": job.status})
     return job
