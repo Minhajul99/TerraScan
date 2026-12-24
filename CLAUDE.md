@@ -81,6 +81,7 @@ docker compose up -d         # local PostGIS on 127.0.0.1:5432
 alembic upgrade head         # create or update the tables
 python -m terrascan.db.logins          # the logins of the API and the worker, once per database server
 python -m terrascan.ml.register        # copy the models to data/blob and make them active
+python -m terrascan.exposure.assets 2026-12-23   # NL buildings and roads, date of a Geofabrik extract
 python -m terrascan.api                # the API on http://127.0.0.1:8000/api/v1/docs
 python -m terrascan.worker             # processes jobs, stop with Ctrl+C
 docker compose --profile app up -d --build   # or: API, worker and TiTiler in containers
