@@ -1,0 +1,6 @@
+# Only what the Dockerfile copies. Everything else, .env and data above all, stays out.
+*
+!requirements-lock.txt
+!config
+!terrascan
+**/__pycache__
