@@ -1,0 +1,513 @@
+"""The routes with a real database and real tokens of a test issuer (spec §12, §15.2)."""
+
+import json
+import os
+import re
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime, timedelta
+from threading import Thread
+from typing import Any
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from terrascan.api import events
+from terrascan.api.auth import TokenVerifier
+from terrascan.api.main import create_app
+from terrascan.api.settings import ApiSettings
+from terrascan.api.wording import DISCLAIMER
+from terrascan.pipeline.version import PIPELINE_VERSION
+from terrascan.worker import queue
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not os.environ.get("TERRASCAN_DATABASE_URL"),
+        reason="TERRASCAN_DATABASE_URL not set (copy .env.example to .env)",
+    ),
+]
+
+ISSUER, AUDIENCE = "https://issuer.test/v2.0", "terrascan-api"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+AREA = {
+    "type": "Polygon",
+    "coordinates": [
+        [[-53.2, 47.75], [-53.14, 47.75], [-53.14, 47.79], [-53.2, 47.79], [-53.2, 47.75]]
+    ],
+}
+JOB = {
+    "geometry": AREA,
+    "fire_start": "2025-08-03",
+    "pre": {"start": "2025-06-19", "end": "2025-08-02"},
+    "post": {"start": "2025-08-20", "end": "2025-09-19"},
+}
+PNG = b"\x89PNG fake"
+API = "/api/v1"
+
+
+class OneKey:
+    def find(self, kid: str) -> Any:
+        return KEY.public_key() if kid == "k1" else None
+
+
+def sign_in(name: str, seconds: float = 600) -> dict[str, str]:
+    now = time.time()
+    claims = {"iss": ISSUER, "aud": AUDIENCE, "oid": name, "nbf": now - 60, "exp": now + seconds}
+    token = jwt.encode(claims, KEY, algorithm="RS256", headers={"kid": "k1"})
+    return {"Authorization": f"Bearer {token}"}
+
+
+ALICE, BOB = sign_in("alice"), sign_in("bob")
+
+
+class FakeTiTiler:
+    """Remembers what the API asked for."""
+
+    def __init__(self) -> None:
+        self.asked: list[httpx.Request] = []
+        self.answer = httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(request)
+        return self.answer
+
+
+@pytest.fixture
+def titiler() -> FakeTiTiler:
+    return FakeTiTiler()
+
+
+@pytest.fixture
+def make_app(live: Any, titiler: FakeTiTiler) -> Callable[..., FastAPI]:
+    def make(**limits: int) -> FastAPI:
+        settings = ApiSettings.model_validate(
+            {
+                "ENV": "local",
+                "TERRASCAN_API_DATABASE_URL": live.api_url.render_as_string(hide_password=False),
+                "TERRASCAN_AUTH_ISSUER": ISSUER,
+                "TERRASCAN_AUTH_AUDIENCE": AUDIENCE,
+                "TERRASCAN_AUTH_JWKS_URL": "https://issuer.test/keys",
+                "TERRASCAN_REQUESTS_PER_MINUTE": 100_000,
+                **limits,
+            }
+        )
+        app = create_app(settings)
+        app.state.verifier = TokenVerifier(ISSUER, AUDIENCE, OneKey())
+        app.state.titiler = httpx.AsyncClient(
+            transport=httpx.MockTransport(titiler), base_url="http://titiler"
+        )
+        return app
+
+    return make
+
+
+@pytest.fixture
+def api(make_app: Callable[..., FastAPI]) -> Iterator[TestClient]:
+    with TestClient(make_app()) as client:
+        yield client
+
+
+def code(response: httpx.Response) -> tuple[int, str]:
+    return response.status_code, response.json()["error"]["code"]
+
+
+def finish(live: Any, job: str, radar: bool = True) -> None:
+    """What the worker would write."""
+    values = {"job": job, "radar": "jobs/x/radar.tif" if radar else None}
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE job_tiles SET status = 'done' WHERE job_id = :job"), values)
+        db.execute(
+            text(
+                "UPDATE jobs SET status = 'succeeded', finished_at = now(), "
+                "s1_newest = '2025-09-18', s2_newest = '2025-09-12' WHERE id = :job"
+            ),
+            values,
+        )
+        db.execute(
+            text(
+                "INSERT INTO results (job_id, severity_path, radar_path, best_path, source_path) "
+                "VALUES (:job, 'jobs/x/severity.tif', :radar, 'jobs/x/best.tif', "
+                "'jobs/x/source.tif')"
+            ),
+            values,
+        )
+        db.execute(
+            text(
+                "INSERT INTO severity_stats (job_id, class, area_km2, uncertain_km2) "
+                "SELECT :job, c, c * 1.5, 0.25 FROM generate_series(1, 5) c"
+            ),
+            values,
+        )
+
+
+def store_results(live: Any, tiles: list[str], computed: str = "now()", **changes: Any) -> None:
+    values = {
+        "pre_start": date(2025, 6, 19),
+        "pre_end": date(2025, 8, 2),
+        "post_start": date(2025, 8, 20),
+        "post_end": date(2025, 9, 19),
+        "version": PIPELINE_VERSION,
+        "computed": datetime.now(UTC) if computed == "now()" else datetime.fromisoformat(computed),
+    } | changes
+    query = text(
+        "INSERT INTO tile_results (tile_id, pre_start, pre_end, post_start, post_end, sensors, "
+        "sev_model_version, sar_model_version, pipeline_version, severity_path, radar_path, "
+        "best_path, source_path, computed_at) VALUES (:tile, :pre_start, :pre_end, :post_start, "
+        ":post_end, ARRAY['s1', 's2'], 'sev-1', 'sar-1', :version, 's', 'r', 'b', 'o', :computed)"
+    )
+    with live.admin.begin() as db:
+        for tile in tiles:
+            db.execute(query, {"tile": tile, **values})
+
+
+# Jobs
+
+
+def test_start_a_job_and_read_it(live: Any, api: TestClient) -> None:
+    created = api.post(f"{API}/jobs", json=JOB, headers=ALICE)
+    assert created.status_code == 202
+    job = created.json()
+    assert (job["status"], job["tiles_done"], job["tiles_failed"]) == ("queued", 0, 0)
+    assert job["tiles_total"] == len(job["tiles"]) > 1
+    assert {t["status"] for t in job["tiles"]} == {"waiting"}
+    assert len(job["tiles"][0]["outline"]) == 5
+    assert (job["sev_model_version"], job["sar_model_version"]) == ("sev-1", "sar-1")
+    assert (job["pipeline_version"], job["disclaimer"]) == (PIPELINE_VERSION, DISCLAIMER)
+    assert api.get(f"{API}/jobs/{job['id']}", headers=ALICE).json() == job
+    with live.worker.begin() as db:  # the worker can take it
+        assert len(queue.claim_tiles(db, "w", 100)) == job["tiles_total"]
+
+
+def test_only_settled_results_of_the_same_inputs_are_used_again(live: Any, api: TestClient) -> None:
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    tiles = [t["tile_id"] for t in first["tiles"]]
+    finish(live, first["id"])
+    store_results(live, tiles[:1])
+    store_results(live, tiles[1:2], computed="2025-09-22T00:00:00+00:00")  # 3 days after the end
+    store_results(live, tiles[1:2], version="0.0.1")  # an older pipeline
+    second = api.post(f"{API}/jobs", json=JOB, headers=ALICE)
+    assert second.status_code == 202
+    done = [t["tile_id"] for t in second.json()["tiles"] if t["status"] == "done"]
+    assert done == tiles[:1]
+
+
+def test_a_job_that_is_fully_cached_answers_200(live: Any, api: TestClient) -> None:
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    store_results(live, [t["tile_id"] for t in first["tiles"]])
+    second = api.post(f"{API}/jobs", json=JOB, headers=BOB)
+    assert second.status_code == 200
+    assert second.json()["tiles_done"] == second.json()["tiles_total"]
+    with live.worker.begin() as db:
+        merge = queue.claim_merge(db)  # only the merge is left
+    assert merge is not None
+    assert str(merge.job_id) == second.json()["id"]
+
+
+def test_one_sensor_uses_one_model(api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB | {"sensors": ["s1"]}, headers=ALICE).json()
+    assert (job["sev_model_version"], job["sar_model_version"]) == (None, "sar-1")
+
+
+def test_no_active_model_means_no_job(live: Any, api: TestClient) -> None:
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE model_versions SET active = false WHERE kind = 'sev'"))
+    assert code(api.post(f"{API}/jobs", json=JOB, headers=ALICE)) == (503, "no_model")
+    with live.admin.begin() as db:
+        assert db.scalars(text("SELECT count(*) FROM jobs")).one() == 0
+
+
+def test_at_most_two_jobs_at_once(live: Any, api: TestClient) -> None:
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    assert api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code == 202
+    assert code(api.post(f"{API}/jobs", json=JOB, headers=ALICE)) == (429, "too_many_running")
+    assert api.post(f"{API}/jobs", json=JOB, headers=BOB).status_code == 202
+    finish(live, first["id"])
+    assert api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code == 202
+
+
+def test_parallel_requests_cannot_pass_the_limit(make_app: Callable[..., FastAPI]) -> None:
+    with TestClient(make_app()) as api:
+        api.get(f"{API}/areas", headers=ALICE)  # creates the user
+        found: list[int] = []
+        threads = [
+            Thread(
+                target=lambda: found.append(
+                    api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code
+                )
+            )
+            for _ in range(5)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    assert sorted(found) == [202, 202, 429, 429, 429]
+
+
+def test_daily_limits_per_user_and_for_all(live: Any, make_app: Callable[..., FastAPI]) -> None:
+    app = make_app(
+        TERRASCAN_USER_RUNNING_JOBS=50, TERRASCAN_USER_JOBS_PER_DAY=2, TERRASCAN_JOBS_PER_DAY=3
+    )
+    with TestClient(app) as api:
+        for _ in range(2):
+            assert api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code == 202
+        assert code(api.post(f"{API}/jobs", json=JOB, headers=ALICE)) == (429, "daily_limit")
+        assert api.post(f"{API}/jobs", json=JOB, headers=BOB).status_code == 202
+        carol = sign_in("carol")
+        assert code(api.post(f"{API}/jobs", json=JOB, headers=carol)) == (429, "daily_limit")
+        with live.admin.begin() as db:
+            db.execute(text("UPDATE jobs SET created_at = now() - interval '25 hours'"))
+        assert api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"geometry": None},
+        {"area_id": str(uuid.uuid4())},  # both
+        {"sensors": []},
+        {"sensors": ["s3"]},
+        {"post": {"start": "2025-08-01", "end": "2025-09-19"}},  # before the fire
+        {"url": "https://evil.test"},
+        {"geometry": {"type": "Point", "coordinates": [-53.2, 47.7]}},
+    ],
+)
+def test_bad_jobs_are_refused(api: TestClient, change: dict[str, Any]) -> None:
+    assert api.post(f"{API}/jobs", json=JOB | change, headers=ALICE).status_code == 422
+
+
+def test_result_only_after_the_job_is_finished(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    for path in ("severity", "layers", "layers/best/tiles/10/1/1"):
+        assert code(api.get(f"{API}/jobs/{job}/{path}", headers=ALICE)) == (409, "not_finished")
+    finish(live, job)
+    result = api.get(f"{API}/jobs/{job}/severity", headers=ALICE).json()
+    assert [c["area_km2"] for c in result["classes"]] == [1.5, 3.0, 4.5, 6.0, 7.5]
+    assert result["classes"][4]["uncertain_km2"] == 0.25
+    assert (result["s1_newest"], result["s2_newest"]) == ("2025-09-18", "2025-09-12")
+    assert (result["sev_model_version"], result["pipeline_version"]) == ("sev-1", PIPELINE_VERSION)
+    assert result["disclaimer"] == DISCLAIMER
+
+
+def test_a_failed_job_does_not_show_our_error(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE jobs SET status = 'failed', error = 'C:/secret/path'"))
+    answer = api.get(f"{API}/jobs/{job}", headers=ALICE)
+    assert answer.json()["message"]
+    assert "secret" not in answer.text
+
+
+# Live status
+
+
+def read_events(response: httpx.Response) -> Iterator[dict[str, Any]]:
+    for line in response.iter_lines():
+        if line.startswith("data:"):
+            yield json.loads(line[5:])
+
+
+def test_the_stream_sends_changes_until_the_end(
+    live: Any, api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(events, "POLL_S", 0.05)
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+
+    def work() -> None:
+        time.sleep(0.3)
+        with live.admin.begin() as db:
+            db.execute(text("UPDATE jobs SET status = 'running'"))
+        time.sleep(0.3)
+        finish(live, job["id"])
+
+    thread = Thread(target=work)
+    thread.start()
+    with api.stream("GET", f"{API}/jobs/{job['id']}/events", headers=ALICE) as response:
+        assert response.headers["content-type"].startswith("text/event-stream")
+        got = [e["status"] for e in read_events(response)]
+    thread.join()
+    assert got == ["queued", "running", "succeeded"]
+    app: Any = api.app
+    assert not app.state.open_streams
+
+
+def test_the_stream_ends_with_the_token(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(events, "POLL_S", 0.05)
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    start = time.monotonic()
+    short = sign_in("alice", seconds=1)
+    with api.stream("GET", f"{API}/jobs/{job}/events", headers=short) as response:
+        assert [e["status"] for e in read_events(response)] == ["queued"]
+    assert time.monotonic() - start < 5
+
+
+def test_too_many_streams(api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    app: Any = api.app
+    with app.state.sessions() as db:
+        user = db.scalars(text("SELECT id FROM users WHERE entra_oid = 'alice'")).one()
+    app.state.open_streams[user] = events.MAX_STREAMS_PER_USER
+    answer = api.get(f"{API}/jobs/{job}/events", headers=ALICE)
+    assert code(answer) == (429, "too_many_streams")
+
+
+# Map layers
+
+
+def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    layers = api.get(f"{API}/jobs/{job}/layers", headers=ALICE).json()
+    assert [layer["name"] for layer in layers["layers"]] == ["best", "severity", "radar", "source"]
+    assert layers["bounds"] == pytest.approx([-53.2, 47.75, -53.14, 47.79])
+    assert layers["disclaimer"] == DISCLAIMER
+    url = layers["layers"][0]["tiles"].format(z=10, x=360, y=357)
+    tile = api.get(url, headers=ALICE)
+    assert (tile.status_code, tile.content) == (200, PNG)
+    assert tile.headers["cache-control"].startswith("private")
+    (asked,) = titiler.asked
+    assert asked.url.path == "/cog/tiles/WebMercatorQuad/10/360/357.png"
+    assert asked.url.params["url"] == "file:///data/jobs/x/best.tif"
+    assert "authorization" not in asked.headers
+
+
+def test_nothing_from_the_user_reaches_titiler(
+    live: Any, api: TestClient, titiler: FakeTiTiler
+) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job, radar=False)
+    base = f"{API}/jobs/{job}/layers"
+    api.get(f"{base}/best/tiles/1/0/0?url=https://evil.test/a.tif&bidx=9", headers=ALICE)
+    (asked,) = titiler.asked
+    assert "evil" not in str(asked.url)
+    for bad in ("radar/tiles/1/0/0", "other/tiles/1/0/0", "best/tiles/1/2/0", "best/tiles/99/0/0"):
+        assert api.get(f"{base}/{bad}", headers=ALICE).status_code in (404, 422)
+    assert len(titiler.asked) == 1
+
+
+def test_titiler_problems_are_hidden(live: Any, api: TestClient, titiler: FakeTiTiler) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    url = f"{API}/jobs/{job}/layers/best/tiles/1/0/0"
+    titiler.answer = httpx.Response(404, json={"detail": "outside bounds"})
+    assert api.get(url, headers=ALICE).status_code == 204
+    titiler.answer = httpx.Response(500, json={"detail": "/data/jobs/x/best.tif not found"})
+    answer = api.get(url, headers=ALICE)
+    assert code(answer) == (503, "no_map")
+    assert "/data" not in answer.text
+
+
+# Fires and areas
+
+
+def test_fires_by_place_and_year(live: Any, api: TestClient) -> None:
+    with live.admin.begin() as db:
+        for number, (lon, year, size) in enumerate(
+            [(-53.2, 2025, 5), (-53.3, 2025, 9), (-120, 2023, 7)]
+        ):
+            db.execute(
+                text(
+                    "INSERT INTO fires (source, source_id, year, area_ha, dates_disagree, "
+                    "prescribed, ecozone, geom) VALUES "
+                    "('nbac', :n, :year, :size, false, false, '', ST_Multi(ST_Buffer(ST_SetSRID("
+                    "ST_MakePoint(:lon, 47.8), 4326), 0.02)))"
+                ),
+                {"n": str(number), "year": year, "size": size, "lon": lon},
+            )
+
+    def ids(query: str) -> list[str]:
+        answer = api.get(f"{API}/fires{query}", headers=ALICE)
+        assert answer.status_code == 200
+        return [f["properties"]["source_id"] for f in answer.json()["features"]]
+
+    assert ids("") == ["1", "2", "0"]  # largest first
+    assert ids("?bbox=-54,47,-53,48") == ["1", "0"]
+    assert ids("?year=2023") == ["2"]
+    for bad in ("1,2,3", "a,b,c,d", "-53,47,-54,48", "nan,1,2,3", "-54,47,-53,48);--"):
+        assert api.get(f"{API}/fires", params={"bbox": bad}, headers=ALICE).status_code == 422
+
+
+def test_saved_areas_can_start_jobs(api: TestClient) -> None:
+    saved = api.post(f"{API}/areas", json={"name": " Kingston ", "geometry": AREA}, headers=ALICE)
+    assert saved.status_code == 201
+    assert [a["name"] for a in api.get(f"{API}/areas", headers=ALICE).json()] == ["Kingston"]
+    body = {k: v for k, v in JOB.items() if k != "geometry"} | {"area_id": saved.json()["id"]}
+    from_area = api.post(f"{API}/jobs", json=body, headers=ALICE).json()
+    drawn = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    assert [t["tile_id"] for t in from_area["tiles"]] == [t["tile_id"] for t in drawn["tiles"]]
+
+
+# Access: every route of spec §12, and nobody else's data
+
+
+@pytest.fixture
+def foreign(live: Any, api: TestClient) -> dict[str, str]:
+    """Ids of things that belong to Alice."""
+    area = api.post(f"{API}/areas", json={"name": "Mine", "geometry": AREA}, headers=ALICE).json()
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, job["id"])
+    return {"job_id": job["id"], "area_id": area["id"]}
+
+
+FILL = {"layer": "best", "z": "1", "x": "0", "y": "0"}
+
+
+def owned_routes(app: FastAPI) -> list[tuple[str, str]]:
+    """Every route with an id of something that a user owns."""
+    return [
+        (method, path)
+        for path, item in app.openapi()["paths"].items()
+        for method in item
+        if re.search(r"\{\w*_id\}", path)
+    ]
+
+
+def test_every_owned_route_hides_what_belongs_to_others(
+    api: TestClient, foreign: dict[str, str], titiler: FakeTiTiler
+) -> None:
+    """New routes with an id are tested without a change here. An unknown id name fails."""
+    app: Any = api.app
+    routes = owned_routes(app)
+    assert len(routes) >= 5
+    for method, path in routes:
+        real = path.format(**foreign, **FILL)
+        missing = path.format(**dict.fromkeys(foreign, str(uuid.uuid4())), **FILL)
+        with api.stream(method, real, headers=ALICE) as mine:
+            assert mine.status_code < 300, f"{method} {path} does not work for the owner"
+        asked = len(titiler.asked)
+        theirs = api.request(method, real, headers=BOB)
+        nothing = api.request(method, missing, headers=BOB)
+        assert theirs.status_code == 404, f"{method} {path} shows data of another user"
+        assert theirs.json() == nothing.json(), f"{method} {path} shows that the id exists"
+        assert len(titiler.asked) == asked
+
+
+def test_ids_in_a_body_and_lists_are_owner_only(api: TestClient, foreign: dict[str, str]) -> None:
+    body = {k: v for k, v in JOB.items() if k != "geometry"} | {"area_id": foreign["area_id"]}
+    assert code(api.post(f"{API}/jobs", json=body, headers=BOB)) == (404, "not_found")
+    assert api.get(f"{API}/areas", headers=BOB).json() == []
+
+
+def test_every_route_but_health_needs_a_token(api: TestClient, foreign: dict[str, str]) -> None:
+    app: Any = api.app
+    public = set()
+    for path, item in app.openapi()["paths"].items():
+        for method in item:
+            url = path.format(**foreign, **FILL)
+            for headers in ({}, {"Authorization": "Bearer nonsense"}):
+                if api.request(method, url, headers=headers).status_code != 401:
+                    public.add(path)
+            assert api.request(method, f"{url}?access_token=x").status_code == 401 or path in public
+    assert public == {f"{API}/health", f"{API}/ready"}
+
+
+def test_a_token_of_an_hour_ago_does_not_work(api: TestClient) -> None:
+    old = sign_in("alice", seconds=-timedelta(hours=1).total_seconds())
+    assert api.get(f"{API}/areas", headers=old).status_code == 401
