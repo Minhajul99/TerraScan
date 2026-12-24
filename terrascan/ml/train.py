@@ -24,7 +24,8 @@ from torch.utils.data import DataLoader
 
 from terrascan.ml.metrics import Confusion
 from terrascan.ml.models import CLASSES, Kind, build_model, to_classes
-from terrascan.ml.torch_data import ChipDataset, EpochSampler, Normaliser
+from terrascan.ml.normaliser import Normaliser
+from terrascan.ml.torch_data import ChipDataset, EpochSampler
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = ROOT / "data" / "models"

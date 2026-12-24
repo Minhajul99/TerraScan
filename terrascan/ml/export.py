@@ -67,7 +67,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
 
     from terrascan.labels import splits
     from terrascan.ml.dataset import load_chip
-    from terrascan.ml.torch_data import Normaliser, inputs_and_labels
+    from terrascan.ml.normaliser import Normaliser
+    from terrascan.ml.torch_data import inputs_and_labels
     from terrascan.ml.tracking import tracking_uri
     from terrascan.ml.train import STATS_FILE, tile_paths
 

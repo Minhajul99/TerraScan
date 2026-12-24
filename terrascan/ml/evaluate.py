@@ -18,8 +18,8 @@ from numpy.typing import NDArray
 
 from terrascan.ml.dataset import Chip
 from terrascan.ml.models import Kind, to_classes
+from terrascan.ml.normaliser import Normaliser
 from terrascan.ml.onnx_model import HALO_PX, TILE_PX, pad_tile
-from terrascan.ml.torch_data import Normaliser
 from terrascan.pipeline.indices import IGNORE
 
 ROOT = Path(__file__).resolve().parents[2]

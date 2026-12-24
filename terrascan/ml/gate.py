@@ -76,8 +76,8 @@ def regression_miou(kind: str, onnx_path: Path, sha256: str) -> float:  # pragma
 
     from terrascan.labels import chips
     from terrascan.ml.dataset import load_chip
+    from terrascan.ml.normaliser import Normaliser
     from terrascan.ml.onnx_model import OnnxModel
-    from terrascan.ml.torch_data import Normaliser
     from terrascan.ml.train import STATS_FILE
 
     model = OnnxModel(onnx_path, sha256)
@@ -121,7 +121,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         path = ONNX_DIR / f"{VERSIONS[args.kind]}.onnx"
         digest = sha256_of(path)
         score = regression_miou(args.kind, path, digest)
-        registry[args.kind] = {
+        # Added by hand from the model card. It stays only while the file is the same.
+        old = registry.get(args.kind, {})
+        run = old.get("mlflow_run_id") if old.get("onnx_sha256") == digest else None
+        registry[args.kind] = ({"mlflow_run_id": run} if run else {}) | {
             "version": VERSIONS[args.kind],
             "onnx_sha256": digest,
             "regression_mIoU": round(score, 4),

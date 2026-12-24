@@ -6,11 +6,8 @@ factor, which leaves NDVI, NBR and dNBR as they were.
 """
 
 import hashlib
-import json
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 import torch
@@ -18,38 +15,13 @@ from numpy.typing import NDArray
 from torch.utils.data import Dataset, Sampler
 
 from terrascan.ml.dataset import Chip, load_chip
-from terrascan.pipeline.features import OPTICAL_CHANNELS, RADAR_CHANNELS
+from terrascan.ml.normaliser import Kind, Normaliser
 from terrascan.pipeline.indices import IGNORE
 
-Kind = Literal["optical", "radar"]
 REFLECTANCE_CHANNELS = 20  # the 10 pre and 10 post bands come first in OPTICAL_CHANNELS
 RADAR_DB_CHANNELS = 4  # VV and VH, pre and post, before the two ratios
 JITTER = 0.05  # reflectance x (1 +- 5%), radar +- 0.5 dB
 RADAR_JITTER_DB = 0.5
-
-
-@dataclass(frozen=True)
-class Normaliser:
-    """Per-channel mean and standard deviation from config/normalisation.json."""
-
-    mean: NDArray[np.float32]
-    std: NDArray[np.float32]
-
-    @classmethod
-    def from_file(cls, path: Path, kind: Kind) -> "Normaliser":
-        stats = json.loads(path.read_text(encoding="utf-8"))[kind]
-        expected = OPTICAL_CHANNELS if kind == "optical" else RADAR_CHANNELS
-        if tuple(stats["channels"]) != expected:
-            raise ValueError(f"{path} has other {kind} channels than the code")
-        return cls(
-            np.asarray(stats["mean"], np.float32),
-            np.maximum(np.asarray(stats["std"], np.float32), 1e-6),
-        )
-
-    def apply(self, values: NDArray[np.float32]) -> NDArray[np.float32]:
-        """Normalise (channels, y, x). NaN becomes 0, the mean."""
-        scaled = (values - self.mean[:, None, None]) / self.std[:, None, None]
-        return np.asarray(np.nan_to_num(scaled, nan=0.0, posinf=0.0, neginf=0.0), np.float32)
 
 
 def inputs_and_labels(chip: Chip, kind: Kind) -> tuple[NDArray[np.float32], NDArray[np.uint8]]:
