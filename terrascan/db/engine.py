@@ -15,10 +15,19 @@ class DatabaseSettings(BaseSettings):
     database_url: SecretStr
 
 
+def parse_url(secret: SecretStr, host: str | None = None) -> URL:
+    """The URL for our driver. host replaces the one in the URL: in Compose it is "db"."""
+    url = make_url(secret.get_secret_value()).set(drivername="postgresql+psycopg")
+    return url.set(host=host) if host else url
+
+
 def database_url() -> URL:
     settings = DatabaseSettings()  # type: ignore[call-arg]  # filled from the environment
-    return make_url(settings.database_url.get_secret_value()).set(drivername="postgresql+psycopg")
+    return parse_url(settings.database_url)
 
 
 def create_db_engine(url: URL | None = None) -> Engine:
-    return create_engine(url or database_url(), connect_args={"connect_timeout": 10})
+    # pre_ping replaces connections that died, for example when the database restarted.
+    return create_engine(
+        url or database_url(), connect_args={"connect_timeout": 10}, pool_pre_ping=True
+    )
