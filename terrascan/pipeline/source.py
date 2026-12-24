@@ -4,7 +4,6 @@ ImageSource is the interface. PlanetaryComputerSource is the only v1 implementat
 """
 
 import logging
-import re
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -21,12 +20,13 @@ from numpy.typing import NDArray
 from odc.geo.geobox import GeoBox
 from pystac import Item
 from pystac_client.stac_api_io import StacApiIO
-from shapely import union
+from shapely import union, union_all
 from shapely.geometry import Polygon, shape
 from shapely.geometry.base import BaseGeometry
 from urllib3.util.retry import Retry
 
 from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bounds
+from terrascan.logs import hide_signatures
 from terrascan.pipeline.s1 import S1Stack
 from terrascan.pipeline.s2 import BANDS, S2Stack, baseline_offset
 
@@ -46,11 +46,6 @@ GDAL_HTTP_OPTIONS: dict[str, Any] = {
     "GDAL_HTTP_MAX_RETRY": "5",
     "GDAL_HTTP_RETRY_DELAY": "1",
 }
-
-
-def hide_signatures(text: str) -> str:
-    """Cut the query string off every signed URL. SAS URLs must never be logged (spec §15)."""
-    return re.sub(r"\?[^\s'\"]*\bsig=[^\s'\"]*", "?<signature hidden>", text)
 
 
 def _hide_in_log(record: logging.LogRecord) -> bool:
@@ -79,12 +74,25 @@ def _pool(threads: int) -> ThreadPoolExecutor:
     return _KeptPool(threads, thread_name_prefix="image-load")
 
 
+@dataclass(frozen=True)
+class S1Pass:
+    """One radar pass over a tile, known from the catalogue alone."""
+
+    orbit: int  # relative orbit
+    time: datetime
+    coverage: float  # share of the pixel grid inside the footprint
+
+
 class ImageSource(Protocol):
     """Loads the scenes of a date window (both days included) onto a pixel grid."""
 
     def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack: ...
 
-    def load_s1(self, geobox: GeoBox, start: date, end: date) -> S1Stack: ...
+    def s1_passes(self, geobox: GeoBox, start: date, end: date) -> list[S1Pass]: ...
+
+    def load_s1(
+        self, geobox: GeoBox, start: date, end: date, orbit: int | None = None
+    ) -> S1Stack: ...
 
     def load_worldcover(self, geobox: GeoBox) -> NDArray[np.uint8]: ...
 
@@ -175,7 +183,7 @@ class PlanetaryComputerSource:
             times=tuple(_item_time(i) for i in first),
         )
 
-    def load_s1(self, geobox: GeoBox, start: date, end: date) -> S1Stack:
+    def _s1_items(self, geobox: GeoBox, start: date, end: date) -> list[Item]:
         # Over Canada many passes record HH and HV instead of VV and VH (T-1.1).
         wanted = {p.upper() for p in self.polarisations}
         items = [
@@ -183,7 +191,33 @@ class PlanetaryComputerSource:
             for i in self._search("sentinel-1-rtc", geobox, start, end, {})
             if wanted <= set(i.properties["sar:polarizations"])
         ]
-        items = needed_items(items, _area(geobox), _epsg(geobox), _s1_pass)
+        return needed_items(items, _area(geobox), _epsg(geobox), _s1_pass)
+
+    def s1_passes(self, geobox: GeoBox, start: date, end: date) -> list[S1Pass]:
+        """The passes of a window, without loading them. The worker chooses the orbit with it."""
+        area = _area(geobox)
+        passes: dict[str, list[Item]] = {}
+        for item in self._s1_items(geobox, start, end):
+            passes.setdefault(_s1_pass(item), []).append(item)
+        return [
+            S1Pass(
+                orbit=int(group[0].properties["sat:relative_orbit"]),
+                time=min(_item_time(i) for i in group),
+                coverage=union_all([shape(i.geometry).buffer(0) for i in group if i.geometry])
+                .intersection(area)
+                .area
+                / area.area,
+            )
+            for group in passes.values()
+        ]
+
+    def load_s1(self, geobox: GeoBox, start: date, end: date, orbit: int | None = None) -> S1Stack:
+        """Every pass of the window, or only the passes of one relative orbit."""
+        items = [
+            i
+            for i in self._s1_items(geobox, start, end)
+            if orbit is None or int(i.properties["sat:relative_orbit"]) == orbit
+        ]
         if not items:
             empty = np.zeros((0, *geobox.shape), np.float32)
             return S1Stack(dict.fromkeys(self.polarisations, empty), (), ())

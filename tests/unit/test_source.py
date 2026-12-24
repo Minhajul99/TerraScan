@@ -11,10 +11,10 @@ from pystac import Item
 from shapely.geometry import box, mapping
 
 from terrascan.grid.tiling import TileId, tile_bounds
+from terrascan.logs import hide_signatures
 from terrascan.pipeline.source import (
     GDAL_HTTP_OPTIONS,
     _pool,
-    hide_signatures,
     needed_items,
     tile_geobox,
 )
