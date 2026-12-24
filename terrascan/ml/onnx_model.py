@@ -12,6 +12,8 @@ from numpy.typing import NDArray
 
 from terrascan.pipeline.indices import IGNORE
 
+ort.disable_telemetry_events()  # see also terrascan/__init__.py
+
 INPUT_PX = 320
 TILE_PX = 256
 HALO_PX = (INPUT_PX - TILE_PX) // 2
@@ -38,6 +40,19 @@ def pad_tile(inputs: NDArray[np.float32]) -> NDArray[np.float32]:
     return np.pad(inputs, ((0, 0), (halo, halo), (halo, halo)), mode="reflect")
 
 
+def class_and_certainty(
+    logits: NDArray[np.float32],
+) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
+    """Class IDs from 1 up, and the probability of the chosen class.
+
+    Logit 0 is Ignore. It was never trained, so it takes no part.
+    """
+    scores = logits[1:] - logits[1:].max(axis=0)
+    shares = np.exp(scores)
+    certainty = 1 / shares.sum(axis=0)  # the largest share is exp(0) = 1
+    return (np.argmax(scores, axis=0) + 1).astype(np.uint8), certainty.astype(np.float32)
+
+
 class OnnxModel:
     """One verified ONNX model with a fixed (1, channels, 320, 320) input."""
 
@@ -56,6 +71,18 @@ class OnnxModel:
         """(channels, 320, 320) normalised input to (classes, 320, 320) logits."""
         result = self.session.run(None, {self.input_name: inputs[None].astype(np.float32)})
         return np.asarray(result[0][0], dtype=np.float32)
+
+    def predict(
+        self, inputs: NDArray[np.float32], usable: NDArray[np.bool_]
+    ) -> tuple[NDArray[np.uint8], NDArray[np.float32]]:
+        """Classes and certainty of the middle 256 x 256 of a (channels, 320, 320) input.
+
+        The halo holds the real neighbours. Class 0 where usable (256, 256) is False.
+        """
+        core = slice(HALO_PX, HALO_PX + TILE_PX)
+        classes, certainty = class_and_certainty(self.logits(inputs)[:, core, core])
+        classes[~usable] = IGNORE
+        return classes, certainty
 
     def predict_tile(
         self, inputs: NDArray[np.float32], usable: NDArray[np.bool_] | None = None
