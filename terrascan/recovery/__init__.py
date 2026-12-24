@@ -1,1 +1,1 @@
-"""Recovery: yearly composites, control ring, recovery index (spec §8.4)."""
+"""Vegetation in the years after a fire (spec §8.4)."""
