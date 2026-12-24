@@ -33,3 +33,4 @@ Rules:
 | [0021](0021-model-training.md) | Train the U-Nets locally; export and the model gate | Proposed |
 | [0022](0022-schema-and-database-roles.md) | Database schema details, roles and the radar composite key | Proposed |
 | [0023](0023-local-pipeline.md) | How jobs, workers and caches behave | Proposed |
+| [0024](0024-exposure-and-recovery.md) | Buildings, roads and recovery in detail | Proposed |
