@@ -55,6 +55,11 @@ module = ["torch", "torch.*", "segmentation_models_pytorch", "segmentation_model
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# rasterio has no type information.
+[[tool.mypy.overrides]]
+module = ["rasterio", "rasterio.*"]
+ignore_missing_imports = true
+
 # torch types are Any (above), so torch.nn.Module and Dataset subclasses are of Any.
 [[tool.mypy.overrides]]
 module = ["terrascan.ml.torch_data", "terrascan.ml.train"]

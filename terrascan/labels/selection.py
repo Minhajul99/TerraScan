@@ -22,14 +22,15 @@ import numpy as np
 import shapely
 from odc.geo.geobox import GeoBox
 from pyproj import Transformer
-from rasterio.features import geometry_mask  # type: ignore[import-untyped]
+from rasterio.features import geometry_mask
 from shapely.geometry.base import BaseGeometry
 
 from terrascan.grid.region import nl_region
 from terrascan.grid.tiling import utm_epsg
+from terrascan.logs import hide_signatures
 from terrascan.pipeline import s2
 from terrascan.pipeline.isolate import IsolatedTimeoutError, run_isolated
-from terrascan.pipeline.source import PlanetaryComputerSource, hide_signatures
+from terrascan.pipeline.source import PlanetaryComputerSource
 from terrascan.pipeline.windows import FireWindows, Window, fire_windows, previous_year, season
 
 ROOT = Path(__file__).resolve().parents[2]

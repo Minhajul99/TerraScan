@@ -10,7 +10,7 @@ from datetime import date
 import numpy as np
 from numpy.typing import NDArray
 from odc.geo.geobox import GeoBox
-from rasterio.features import geometry_mask  # type: ignore[import-untyped]
+from rasterio.features import geometry_mask
 from shapely.geometry.base import BaseGeometry
 
 from terrascan.pipeline import s2
