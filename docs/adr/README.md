@@ -31,3 +31,5 @@ Rules:
 | [0019](0019-training-chips.md) | Training chips, split details and statistics | Proposed |
 | [0020](0020-evaluation-and-baselines.md) | Evaluation rules and baseline details | Proposed |
 | [0021](0021-model-training.md) | Train the U-Nets locally; export and the model gate | Proposed |
+| [0022](0022-schema-and-database-roles.md) | Database schema details, roles and the radar composite key | Proposed |
+| [0023](0023-local-pipeline.md) | How jobs, workers and caches behave | Proposed |
