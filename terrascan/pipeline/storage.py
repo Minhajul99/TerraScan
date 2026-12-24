@@ -15,6 +15,7 @@ import rasterio.shutil
 from numpy.typing import NDArray
 from odc.geo.geobox import GeoBox
 from rasterio.io import MemoryFile
+from rasterio.windows import from_bounds
 
 from terrascan.grid.tiling import TileId
 from terrascan.pipeline.windows import Window
@@ -90,6 +91,15 @@ class Storage:
             part.replace(self.resolve(path))
         finally:
             part.unlink(missing_ok=True)
+
+    def read_box(self, path: str, bounds: tuple[float, float, float, float]) -> NDArray[Any]:
+        """The part of a raster inside bounds (in its own CRS), 0 where it has no data."""
+        with rasterio.open(self.resolve(path)) as file:
+            window = from_bounds(*bounds, transform=file.transform)
+            data: NDArray[Any] = file.read(
+                window=window.round_offsets().round_lengths(), boundless=True, fill_value=0
+            )
+        return data
 
     def read_raster(self, path: str) -> NDArray[Any]:
         with rasterio.open(self.resolve(path)) as file:
