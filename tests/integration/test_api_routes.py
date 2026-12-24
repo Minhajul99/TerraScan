@@ -444,6 +444,138 @@ def test_saved_areas_can_start_jobs(api: TestClient) -> None:
     assert [t["tile_id"] for t in from_area["tiles"]] == [t["tile_id"] for t in drawn["tiles"]]
 
 
+# Buildings, roads and recovery
+
+
+def add_exposure(live: Any, job: str) -> None:
+    with live.admin.begin() as db:
+        db.execute(
+            text(
+                "UPDATE results SET exposure = 'available', osm_date = '2026-12-23', "
+                "msft_date = '2019-05-08' WHERE job_id = :job"
+            ),
+            {"job": job},
+        )
+        for number, (kind, value, source, km) in enumerate(
+            [
+                ("building", 2, "osm", None),
+                ("building", 4, "osm", None),
+                ("building", 4, "osm", None),
+                ("building", 4, "msft", None),
+                ("building", 5, "osm", None),
+                ("road", 3, "osm", 1.5),
+                ("road", 3, "osm", 0.25),
+            ]
+        ):
+            db.execute(
+                text(
+                    "INSERT INTO affected_assets (job_id, asset_type, asset_id, class, source, "
+                    "length_km, geom) VALUES (:job, :kind, :n, :value, :source, :km, "
+                    "ST_SetSRID(ST_MakePoint(-53.1, 47.8), 4326))"
+                ),
+                {
+                    "job": job,
+                    "kind": kind,
+                    "n": number,
+                    "value": value,
+                    "source": source,
+                    "km": km,
+                },
+            )
+
+
+def test_assets_by_class_and_source(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    assert code(api.get(f"{API}/jobs/{job}/assets", headers=ALICE)) == (409, "not_finished")
+    finish(live, job)
+    add_exposure(live, job)
+    found = api.get(f"{API}/jobs/{job}/assets", headers=ALICE).json()
+    assert (found["exposure"], found["reason"], found["truncated"]) == ("available", None, False)
+    counts = [(b["severity_class"], b["source"], b["count"]) for b in found["buildings"]]
+    assert counts == [(4, "msft", 1), (4, "osm", 2), (5, "osm", 1), (2, "osm", 1)]
+    words = {b["severity_class"]: b["likelihood"] for b in found["buildings"]}
+    assert words == {4: "likely affected", 5: "likely affected", 2: "possibly affected"}
+    assert [(r["severity_class"], r["length_km"]) for r in found["roads"]] == [(3, 1.75)]
+    assert (found["osm_date"], found["msft_date"]) == ("2026-12-23", "2019-05-08")
+    assert found["disclaimer"] == DISCLAIMER
+    assert found["pipeline_version"] == PIPELINE_VERSION
+    features = found["assets"]["features"]
+    assert len(features) == 7
+    # Only the shape, the source and the class. Nothing that says whose building it is.
+    assert set(features[0]["properties"]) == {
+        "asset_type",
+        "severity_class",
+        "label",
+        "likelihood",
+        "source",
+        "length_km",
+    }
+
+
+def test_no_asset_data_is_not_the_same_as_none_affected(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    for reason in ("outside_region", "no_assets", "failed"):
+        with live.admin.begin() as db:
+            db.execute(text("UPDATE results SET exposure = :r"), {"r": reason})
+        found = api.get(f"{API}/jobs/{job}/assets", headers=ALICE).json()
+        assert (found["exposure"], found["reason"]) == ("not_available", reason)
+
+
+def test_start_recovery_and_read_the_series(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    url = f"{API}/jobs/{job}/recovery"
+    assert code(api.post(url, headers=ALICE)) == (409, "not_finished")
+    finish(live, job)
+    assert code(api.get(url, headers=ALICE)) == (404, "not_found")
+    assert code(api.post(url, json={"years": [2025]}, headers=ALICE)) == (422, "bad_years")
+    assert code(api.post(url, json={"years": [2999]}, headers=ALICE)) == (422, "bad_years")
+
+    started = api.post(url, json={"years": [2026]}, headers=ALICE)
+    assert started.status_code == 202
+    new = started.json()
+    assert (new["job_type"], new["parent_job_id"], new["pre"]) == ("recovery", job, None)
+    assert {t["year"] for t in new["tiles"]} == {2026}
+    again = api.post(url, json={"years": [2026]}, headers=ALICE)
+    assert (again.status_code, again.json()["id"]) == (200, new["id"])
+
+    waiting = api.get(url, headers=ALICE).json()
+    assert (waiting["status"], waiting["years"], waiting["series"]) == ("queued", [2026], [])
+    with live.admin.begin() as db:
+        db.execute(
+            text("UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE id = :j"),
+            {"j": new["id"]},
+        )
+        db.execute(
+            text("INSERT INTO recovery VALUES (:j, 2026, 4, 0.5, 0.3, 0.6, 0.9)"), {"j": new["id"]}
+        )
+    done = api.get(url, headers=ALICE).json()
+    assert done["series"] == [
+        {
+            "year": 2026,
+            "severity_class": 4,
+            "label": "High severity",
+            "ndvi_mean": 0.5,
+            "nbr_mean": 0.3,
+            "control_nbr_mean": 0.6,
+            "recovery_index": 0.5,
+            "valid_fraction": 0.9,
+        }
+    ]
+    # A recovery job has no map, and no recovery of its own.
+    for path in ("severity", "layers", "assets", "recovery"):
+        answer = api.get(f"{API}/jobs/{new['id']}/{path}", headers=ALICE)
+        assert code(answer) == (404, "not_found")
+
+
+def test_recovery_counts_towards_the_limits(live: Any, make_app: Callable[..., FastAPI]) -> None:
+    with TestClient(make_app(TERRASCAN_USER_JOBS_PER_DAY=1)) as api:
+        job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+        finish(live, job)
+        answer = api.post(f"{API}/jobs/{job}/recovery", headers=ALICE)
+        assert code(answer) == (429, "daily_limit")
+
+
 # Access: every route of spec §12, and nobody else's data
 
 
@@ -475,7 +607,7 @@ def test_every_owned_route_hides_what_belongs_to_others(
     """New routes with an id are tested without a change here. An unknown id name fails."""
     app: Any = api.app
     routes = owned_routes(app)
-    assert len(routes) >= 5
+    assert len(routes) >= 8
     for method, path in routes:
         real = path.format(**foreign, **FILL)
         missing = path.format(**dict.fromkeys(foreign, str(uuid.uuid4())), **FILL)

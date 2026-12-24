@@ -126,7 +126,12 @@ def _live() -> Iterator[Live]:
 def live(_live: Live) -> Live:
     """Empty tables and two active models."""
     with _live.admin.begin() as db:
-        db.execute(text("TRUNCATE users, model_versions, composites, tile_results, fires CASCADE"))
+        db.execute(
+            text(
+                "TRUNCATE users, model_versions, composites, tile_results, fires, "
+                "assets_buildings, assets_roads CASCADE"
+            )
+        )
         db.execute(
             text(
                 "INSERT INTO model_versions (id, kind, sha256, active) VALUES "
