@@ -25,8 +25,8 @@ coverage/
 *.pem
 *.key
 
-# Data and rasters (tracked with DVC, not git)
-data/
+# Data and rasters (tracked with DVC, not git). data/.gitignore keeps everything in data/
+# out of git except the small .dvc files that point at the data.
 *.tif
 *.tiff
 *.nc

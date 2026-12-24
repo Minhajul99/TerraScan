@@ -1,0 +1,6 @@
+# Everything in data/ stays out of git. DVC tracks the chips and models through the .dvc files
+# next to them (T-2.6). The ignore rule sits here, not in the top .gitignore, because DVC does
+# not look inside a folder that the top .gitignore ignores.
+/*
+!/.gitignore
+!/*.dvc
