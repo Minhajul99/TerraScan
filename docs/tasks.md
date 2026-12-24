@@ -115,17 +115,18 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M6 Exposure + recovery
 
-- [ ] **T-6.1** Asset loader: OSM NL buildings and roads (Geofabrik), Microsoft Canadian Building Footprints for NL, dedupe rule, source dates.
+- [x] **T-6.1** Asset loader: OSM NL buildings and roads (Geofabrik), Microsoft Canadian Building Footprints for NL, dedupe rule, source dates.
   Done: counts per source logged. Re-running the load is idempotent.
-- [ ] **T-6.2** Polygonise the best-available layer into `severity_polygons`.
-- [ ] **T-6.3** Exposure join: buffered buildings with max class, road km per class, `affected_assets`.
+- [x] **T-6.2** Polygonise the best-available layer into `severity_polygons`.
+- [x] **T-6.3** Exposure join: buffered buildings with max class, road km per class, `affected_assets`.
   Done: unit test on a synthetic severity raster and hand-made footprints.
-- [ ] **T-6.4** `/jobs/{id}/assets` with counts, km and GeoJSON. Owner-only, no personal data.
-- [ ] **T-6.5** Kingston building count vs the official ~200, by source, written up in `docs/reviews/kingston.md`.
-- [ ] **T-6.6** Recovery job type: (tile, year) tasks, summer composites, per-class means, control ring, recovery index.
-- [ ] **T-6.7** `POST/GET /jobs/{id}/recovery`.
-- [ ] **T-6.8** Wording test: no "destroyed" or "damaged" for buildings in the API schema or UI strings.
-- [ ] **T-6.9** Square edges and too much Low in the optical map (M5 review): compare fixes on validation fires, then decide.
+- [x] **T-6.4** `/jobs/{id}/assets` with counts, km and GeoJSON. Owner-only, no personal data.
+- [x] **T-6.5** Kingston building count vs the official ~200, by source, written up in `docs/reviews/kingston.md`.
+- [x] **T-6.6** Recovery job type: (tile, year) tasks, summer composites, per-class means, control ring, recovery index.
+- [x] **T-6.7** `POST/GET /jobs/{id}/recovery`.
+- [x] **T-6.8** Wording test: no "destroyed" or "damaged" for buildings in the API schema or UI strings.
+- [x] **T-6.9** Square edges and too much Low in the optical map (M5 review): compare fixes on validation fires, then decide.
+  Decided: no change for now (`docs/reviews/M6.md`). A better model is T-9.10.
 
 ## M7 Frontend
 
@@ -135,7 +136,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
 - [ ] **T-7.5** Layers: before/after true colour, severity, radar, best-available, source. Swipe slider. Newest image dates.
   The before and after layers are not in `results` yet (ADR 0023).
-- [ ] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer.
+- [ ] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer. Show Low ("possibly affected") apart, and the dates of the building data next to the counts (`docs/reviews/kingston.md`). Extend the wording test (T-6.8) to the UI strings.
 - [ ] **T-7.7** Recovery chart (per class, with the control line).
 - [ ] **T-7.8** Grad-CAM overlay (explain worker, `POST /jobs/{id}/explain`).
 - [ ] **T-7.9** Credits and privacy page: all data licences (ODbL for OSM and Microsoft).
@@ -165,6 +166,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
 - [ ] **T-9.8** Reproducibility audit of 3 results.
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
+- [ ] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
 
 ## M10 Deliverables
 
