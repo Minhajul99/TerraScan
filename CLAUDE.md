@@ -92,6 +92,8 @@ python -m terrascan.ml.sweep optical          # at most 10 runs; best by validat
 python -m terrascan.ml.evaluate OPTICAL_RUN RADAR_RUN   # test scores, gates G3 and G4
 python -m terrascan.ml.export optical RUN_ID  # ONNX, sha256 file, parity check
 python -m terrascan.ml.gate build             # then: register KIND, check KIND FILE
+dvc status                    # do data/chips and data/models match their .dvc files?
+dvc unprotect data/models     # before writing into a tracked folder; then: dvc add data/models
 mlflow ui --backend-store-uri sqlite:///data/mlflow/mlflow.db   # localhost only, never public
 pytest                       # all tests (integration ones skip without .env)
 pytest -m integration        # only tests that need Docker services
