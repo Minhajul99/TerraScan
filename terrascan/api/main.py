@@ -10,7 +10,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from terrascan import __version__
-from terrascan.api import areas, events, fires, health, jobs, layers, windows
+from terrascan.api import (
+    areas,
+    assets,
+    events,
+    fires,
+    health,
+    jobs,
+    layers,
+    recovery,
+    windows,
+)
 from terrascan.api.auth import JwksKeys, TokenVerifier
 from terrascan.api.errors import ErrorResponse, add_error_handlers
 from terrascan.api.limits import RateLimiter
@@ -76,6 +86,6 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     app.add_middleware(SecurityHeaders)
-    for module in (health, fires, areas, windows, jobs, events, layers):
+    for module in (health, fires, areas, windows, jobs, events, layers, assets, recovery):
         app.include_router(module.router, prefix=PREFIX)
     return app
