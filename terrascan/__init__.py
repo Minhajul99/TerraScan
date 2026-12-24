@@ -7,4 +7,7 @@ import os
 # This must run before numpy is imported. A value set in the environment wins.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 
+# The onnxruntime package reports usage to Microsoft unless this is set before it is imported.
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
+
 __version__ = "0.1.0"
