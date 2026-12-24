@@ -128,6 +128,29 @@ def nl_region() -> BaseGeometry:
     return load_region(NL_FILE)
 
 
+NL_REACH_M = 6000.0  # areas go up to 5 km out to sea, and the NL outline is simplified
+
+
+@cache
+def _nl_reach() -> BaseGeometry:
+    to_lambert = Transformer.from_crs(4326, SOURCE_EPSG, always_xy=True)
+    lambert = shapely.transform(
+        nl_region(), lambda xy: np.column_stack(to_lambert.transform(xy[:, 0], xy[:, 1]))
+    )
+    reach = shapely.buffer(shapely.simplify(lambert, NL_SIMPLIFY_M), NL_REACH_M)
+    shapely.prepare(reach)
+    return reach
+
+
+def in_nl(area: BaseGeometry) -> bool:
+    """Whether an area (lon/lat) is in NL, where the building and road data is (spec §8.1)."""
+    to_lambert = Transformer.from_crs(4326, SOURCE_EPSG, always_xy=True)
+    lambert = shapely.transform(
+        area, lambda xy: np.column_stack(to_lambert.transform(xy[:, 0], xy[:, 1]))
+    )
+    return bool(_nl_reach().covers(lambert))
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
