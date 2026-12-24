@@ -1,0 +1,6 @@
+outs:
+- md5: 4bef1771b89459a234f55de15967b834.dir
+  size: 14910883285
+  nfiles: 14677
+  hash: md5
+  path: chips
