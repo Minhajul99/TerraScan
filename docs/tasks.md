@@ -84,31 +84,34 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M5 Pipeline (local)
 
-- [ ] **T-5.1** Alembic and the schema (spec §11), with GiST indexes and the DB roles (`terrascan_migrate`, `terrascan_api`, `terrascan_worker`).
-- [ ] **T-5.2** FastAPI skeleton: settings, health/ready, error shape, OpenAPI.
-- [ ] **T-5.3** Auth: JWT validation (local test issuer), owner-scoped queries, UUIDs, and a startup guard against `AUTH_DISABLED` outside local.
-- [ ] **T-5.4** Polygon validation and `/windows/suggest` with the season rule and previous-year shift.
+- [x] **T-5.1** Alembic and the schema (spec §11), with GiST indexes and the DB roles (`terrascan_migrate`, `terrascan_api`, `terrascan_worker`).
+  The roles cannot log in (ADR 0022). The API's local login came with T-5.2. The worker's comes with T-5.7.
+- [x] **T-5.2** FastAPI skeleton: settings, health/ready, error shape, OpenAPI.
+  Also the API's local database login (`python -m terrascan.db.logins`).
+- [x] **T-5.3** Auth: JWT validation (local test issuer), owner-scoped queries, UUIDs, and a startup guard against `AUTH_DISABLED` outside local.
+- [x] **T-5.4** Polygon validation and `/windows/suggest` with the season rule and previous-year shift.
   Done: unit tests for every error code and season edge case.
-- [ ] **T-5.5** `/fires` endpoint (bbox and year filter).
-- [ ] **T-5.6** `POST /jobs`: tiling, cache lookup, queue rows.
-- [ ] **T-5.7** Worker: SKIP LOCKED claim, lease, reaper, retry, dead-letter.
+- [x] **T-5.5** `/fires` endpoint (bbox and year filter).
+- [x] **T-5.6** `POST /jobs`: tiling, cache lookup, queue rows.
+- [x] **T-5.7** Worker: SKIP LOCKED claim, lease, reaper, retry, dead-letter.
+  The merge is a task of its own, which also covers fully cached jobs (ADR 0023).
   Done: an integration test kills a worker mid-task, and the task completes elsewhere.
-- [ ] **T-5.8** Tile processor: composites (with cache and the freshness rule), smoke mask, both models via ONNX with halo, best-available layer.
-  Start with the dNBR stand-in model.
-- [ ] **T-5.9** Model loading with the sha256 check. `torch.load(weights_only=True)` wherever torch is used.
-- [ ] **T-5.10** Merge: mosaic, uncertainty, `severity_stats`, newest-image dates.
+- [x] **T-5.8** Tile processor: composites (with cache and the freshness rule), smoke mask, both models via ONNX with halo, best-available layer.
+  It uses the models of M4, so the dNBR stand-in was not needed.
+- [x] **T-5.9** Model loading with the sha256 check. `torch.load(weights_only=True)` wherever torch is used.
+- [x] **T-5.10** Merge: mosaic, uncertainty, `severity_stats`, newest-image dates.
   Done: golden test on a 4-tile job.
-- [ ] **T-5.11** Status endpoints, `/severity`, `/layers`, SSE `/events`.
-- [ ] **T-5.12** TiTiler in Compose, internal network only, behind the owner-checked layer proxy.
+- [x] **T-5.11** Status endpoints, `/severity`, `/layers`, SSE `/events`.
+- [x] **T-5.12** TiTiler in Compose, internal network only, behind the owner-checked layer proxy.
   Done: no host port, and only fixed blob paths are passed.
-- [ ] **T-5.13** Rate and daily limits.
-- [ ] **T-5.14** API hardening: body limit, strict CORS, safe errors, log redaction.
-- [ ] **T-5.15** IDOR test suite for every owned route.
-- [ ] **T-5.16** Structured logs and OpenTelemetry (console exporter).
-- [ ] **T-5.17** End to end: a 100 km² Kingston job in Compose, cold then warm. Timings recorded.
-- [ ] **T-5.18** Send the practitioner feedback request (spec Q6).
-- [ ] **T-5.19** Hard time limit per tile: run each tile in a process that can be killed (`terrascan/pipeline/isolate.py`), then retry it. Test the image loader on Linux. From the M1 review.
-- [ ] **T-5.20** Add the Sentinel-1 orbit to the composite cache key (spec §10.4), with an ADR. Two jobs could otherwise share a composite from the wrong orbit. From the M1 review. Before T-5.8.
+- [x] **T-5.13** Rate and daily limits.
+- [x] **T-5.14** API hardening: body limit, strict CORS, safe errors, log redaction.
+- [x] **T-5.15** IDOR test suite for every owned route.
+- [x] **T-5.16** Structured logs and OpenTelemetry (console exporter).
+- [x] **T-5.17** End to end: a 100 km² Kingston job in Compose, cold then warm. Timings recorded.
+- [ ] **T-5.18** Send the practitioner feedback request (spec Q6). Drafted in `docs/reviews/user-feedback.md`.
+- [x] **T-5.19** Hard time limit per tile: run each tile in a process that can be killed (`terrascan/pipeline/isolate.py`), then retry it. Test the image loader on Linux. From the M1 review.
+- [x] **T-5.20** Add the Sentinel-1 orbit to the composite cache key (spec §10.4), with an ADR. Two jobs could otherwise share a composite from the wrong orbit. From the M1 review. Before T-5.8.
 
 ## M6 Exposure + recovery
 
@@ -122,6 +125,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-6.6** Recovery job type: (tile, year) tasks, summer composites, per-class means, control ring, recovery index.
 - [ ] **T-6.7** `POST/GET /jobs/{id}/recovery`.
 - [ ] **T-6.8** Wording test: no "destroyed" or "damaged" for buildings in the API schema or UI strings.
+- [ ] **T-6.9** Square edges and too much Low in the optical map (M5 review): compare fixes on validation fires, then decide.
 
 ## M7 Frontend
 
@@ -130,6 +134,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-7.3** Window picker with suggestions, season warning and previous-year shift.
 - [ ] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
 - [ ] **T-7.5** Layers: before/after true colour, severity, radar, best-available, source. Swipe slider. Newest image dates.
+  The before and after layers are not in `results` yet (ADR 0023).
 - [ ] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer.
 - [ ] **T-7.7** Recovery chart (per class, with the control line).
 - [ ] **T-7.8** Grad-CAM overlay (explain worker, `POST /jobs/{id}/explain`).
@@ -140,7 +145,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 ## M8 Cloud
 
 - [ ] **T-8.1** Terraform: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Remote state in a private, versioned Blob.
-- [ ] **T-8.2** Images built in CI and pushed to GHCR. Add `docker` to `.github/dependabot.yml`.
+- [ ] **T-8.2** Images built in CI and pushed to GHCR. (`docker` is already in `.github/dependabot.yml`.)
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), titiler (internal), explain (internal).
 - [ ] **T-8.4** Entra External ID setup and JWT config.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
