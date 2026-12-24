@@ -2,6 +2,14 @@
 
 DISCLAIMER = "Likely affected, from 10 m satellite data. Not a damage assessment."
 
+# For buildings and roads (spec §8.2). Unburned ones are not listed at all.
+LIKELIHOOD = {
+    2: "possibly affected",
+    3: "likely affected",
+    4: "likely affected",
+    5: "likely affected",
+}
+
 CLASS_LABELS = {
     1: "Unburned",
     2: "Low severity",
