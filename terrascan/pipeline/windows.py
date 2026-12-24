@@ -48,9 +48,14 @@ def previous_year(window: Window) -> Window:
     return Window(shift(window.start), shift(window.end))
 
 
+def summer(year: int) -> Window:
+    """The growing season: 15 June to 15 September."""
+    return Window(date(year, 6, 15), date(year, 9, 15))
+
+
 def extended_window(fire_year: int) -> Window:
     """The next growing season, used for labels only (ADR 0011)."""
-    return Window(date(fire_year + 1, 6, 15), date(fire_year + 1, 9, 15))
+    return summer(fire_year + 1)
 
 
 def fire_windows(start: date, end: date) -> FireWindows:
