@@ -50,34 +50,37 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-2.3** Label builder: extended dNBR classes inside NBAC, unburned ring, ignore rules, radar labels.
   Done: unit tests on a synthetic raster cover every rule. Depends: T-1.8.
   Also: ground burned in the May 2025 Adam's Cove fire is ignored in the Kingston labels (decided after the M1 review, ADR 0018).
-- [ ] **T-2.4** Chip exporter: optical 25-channel and radar 6-channel inputs, plus labels, per tile, for each selected fire.
-- [ ] **T-2.5** Splits: NL test, 15% validation by fire and ecozone, 10 km exclusion buffer. Frozen in `config/splits.toml`.
+- [x] **T-2.4** Chip exporter: optical 25-channel and radar 6-channel inputs, plus labels, per tile, for each selected fire.
+- [x] **T-2.5** Splits: NL test, 15% validation by fire and ecozone, 10 km exclusion buffer. Frozen in `config/splits.toml`.
   Done: a test asserts no fire or tile appears in two splits, and no non-NL tile is within 10 km of an NL fire.
 - [ ] **T-2.6** DVC init, Azure Blob remote, push.
   Done: a fresh clone + `dvc pull` gives identical data.
-- [ ] **T-2.7** Dataset report: fires and pixels per class per split. Gate G2 decided.
-- [ ] **T-2.8** Normalisation stats from train only.
+  Local part done: `dvc init`, `data/chips` and `data/models` tracked with a hardlink cache, MLflow runs log the chips hash. The Azure remote and push wait for the storage account (M8).
+- [x] **T-2.7** Dataset report: fires and pixels per class per split. Gate G2 decided.
+- [x] **T-2.8** Normalisation stats from train only.
 
 ## M3 Baselines
 
 - [x] **T-3.1** MLflow tracking (local file store). MLflow 3 uses a local SQLite file (ADR 0020).
 - [x] **T-3.2** Metrics module: mIoU, per-class IoU, F1, confusion matrix, ignore handling.
   Done: unit tests on hand-computed cases.
-- [ ] **T-3.3** Baseline 1: initial dNBR thresholds, evaluated on NL test fires.
-- [ ] **T-3.4** Baseline 2: Random Forest on the 25 features.
-- [ ] **T-3.5** Radar baseline: VH log-ratio threshold, tuned on validation.
+- [x] **T-3.3** Baseline 1: initial dNBR thresholds, evaluated on NL test fires.
+- [x] **T-3.4** Baseline 2: Random Forest on the 25 features.
+- [x] **T-3.5** Radar baseline: VH log-ratio threshold, tuned on validation.
 - [ ] **T-3.6** Hand-check 300 label pixels on 3 NL fires (spec §9.2).
+  Sample drawn (`python -m terrascan.labels.handcheck sample`). Waiting for the sheet to be filled in, then `score`.
 
 ## M4 Models
 
-- [ ] **T-4.1** PyTorch datasets with paired pre/post augmentation.
-- [ ] **T-4.2** Optical U-Net training script (local GPU, ADR 0021). One full run logged.
-- [ ] **T-4.3** Optical sweep, max 10 runs.
-- [ ] **T-4.4** Radar U-Net training and a short sweep.
-- [ ] **T-4.5** Test-set evaluation on NL fires for all models. Gates G3 and G4 decided.
-- [ ] **T-4.6** ONNX export, parity test and sha256 file for both models.
-- [ ] **T-4.7** Model cards (data, metrics, known limits, NBAC independence caveat).
+- [x] **T-4.1** PyTorch datasets with paired pre/post augmentation.
+- [x] **T-4.2** Optical U-Net training script (local GPU, ADR 0021). One full run logged.
+- [x] **T-4.3** Optical sweep, max 10 runs.
+- [x] **T-4.4** Radar U-Net training and a short sweep.
+- [x] **T-4.5** Test-set evaluation on NL fires for all models. Gates G3 and G4 decided.
+- [x] **T-4.6** ONNX export, parity test and sha256 file for both models.
+- [x] **T-4.7** Model cards (data, metrics, known limits, NBAC independence caveat).
 - [ ] **T-4.8** 50-tile regression set (validation fires) and the CI model gate.
+  Regression set and local gate done (`config/regression_tiles.csv`, `config/models.toml`). Running it in CI waits for the chips and models in Blob (T-2.6, ADR 0021).
 
 ## M5 Pipeline (local)
 
