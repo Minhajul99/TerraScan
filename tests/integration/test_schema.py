@@ -256,7 +256,8 @@ def test_other_bad_values_are_rejected(db: Connection) -> None:
     assert refused(db, "job_tiles", job_id=job, tile_id=TILE, status="claimed")  # no lease
     assert refused(db, "severity_stats", job_id=job, **{"class": 6}, area_km2=1, uncertain_km2=0)
     assert refused(db, "severity_stats", job_id=job, **{"class": 4}, area_km2=-1, uncertain_km2=0)
-    road = {"job_id": job, "asset_type": "road", "asset_id": 1, "class": 4, "geom": ROAD}
+    road = {"job_id": job, "asset_type": "road", "asset_id": 1, "class": 4, "source": "osm"}
+    road["geom"] = ROAD
     assert refused(db, "affected_assets", **road)  # no length
     add(db, "affected_assets", **road, length_km=1.2)
     assert refused(db, "model_versions", id="x", kind="sev", sha256="abc")

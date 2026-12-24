@@ -256,6 +256,8 @@ class JobTile(Base):
     lease_until: Mapped[datetime | None]
     next_attempt_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_error: Mapped[str | None]
+    # Recovery only: sums over the pixels of this tile (terrascan/recovery/tile.py).
+    stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Composite(Base):
@@ -352,12 +354,21 @@ class Result(Base):
     """Merged rasters of a job (spec §10.5)."""
 
     __tablename__ = "results"
+    __table_args__ = (
+        CheckConstraint(
+            "exposure IN ('available', 'outside_region', 'no_assets', 'failed')",
+            name="ck_results_exposure",
+        ),
+    )
 
     job_id: Mapped[uuid.UUID] = _job_id(primary_key=True)
     severity_path: Mapped[str | None]
     radar_path: Mapped[str | None]
     best_path: Mapped[str]
     source_path: Mapped[str]
+    exposure: Mapped[str | None]  # empty until the exposure step is over
+    osm_date: Mapped[date | None]  # the data that the exposure step used
+    msft_date: Mapped[date | None]
 
 
 class SeverityStat(Base):
@@ -434,6 +445,7 @@ class AffectedAsset(Base):
     __tablename__ = "affected_assets"
     __table_args__ = (
         CheckConstraint("asset_type IN ('building', 'road')", name="ck_affected_assets_type"),
+        CheckConstraint("source IN ('osm', 'msft')", name="ck_affected_assets_source"),
         CheckConstraint(_CLASS, name="ck_affected_assets_class"),
         CheckConstraint(
             "(asset_type = 'road') = (length_km IS NOT NULL)", name="ck_affected_assets_length"
@@ -445,6 +457,7 @@ class AffectedAsset(Base):
     asset_type: Mapped[str] = mapped_column(primary_key=True)
     asset_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     severity_class: Mapped[int] = mapped_column("class", primary_key=True, autoincrement=False)
+    source: Mapped[str]
     length_km: Mapped[float | None]
     geom: Mapped[Any] = _geom("GEOMETRY")
 
