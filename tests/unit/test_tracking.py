@@ -26,6 +26,17 @@ def test_run_records_code_and_data(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert (tmp_path / "artifacts").exists()
 
 
+def test_dvc_hash(tmp_path: Path) -> None:
+    pointer = tmp_path / "chips.dvc"
+    assert tracking.dvc_hash(pointer) == "not tracked"
+    pointer.write_text(
+        "outs:\n- md5: 0123456789abcdef0123456789abcdef.dir\n  size: 10\n  nfiles: 2\n"
+        "  hash: md5\n  path: chips\n",
+        encoding="utf-8",
+    )
+    assert tracking.dvc_hash(pointer) == "0123456789abcdef0123456789abcdef.dir"
+
+
 def test_default_store_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TERRASCAN_MLFLOW_TRACKING_URI", raising=False)
     monkeypatch.setattr(tracking.TrackingSettings, "model_config", {"env_prefix": "TERRASCAN_"})

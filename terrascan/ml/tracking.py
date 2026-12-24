@@ -60,6 +60,21 @@ def git_commit() -> dict[str, str]:
     return {"git_commit": commit, "git_dirty": dirty}
 
 
+def dvc_hash(pointer: Path) -> str:
+    """The md5 that a .dvc file records for its data, or "not tracked" without one.
+
+    The hash is the one from the last `dvc add`. `dvc status` shows whether the data has
+    changed since.
+    """
+    if not pointer.exists():
+        return "not tracked"
+    for line in pointer.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.strip().removeprefix("- ").partition(":")
+        if key == "md5" and value.strip():
+            return value.strip()
+    return "not tracked"
+
+
 def data_tags() -> dict[str, str]:
     config = ROOT / "config"
     return {
@@ -67,7 +82,7 @@ def data_tags() -> dict[str, str]:
         "pipeline_version": PIPELINE_VERSION,
         "split_tiles_sha256": file_sha256(config / "split_tiles.csv"),
         "normalisation_sha256": file_sha256(config / "normalisation.json"),
-        "dvc_hash": "not tracked yet (T-2.6)",
+        "dvc_hash": dvc_hash(ROOT / "data" / "chips.dvc"),
     }
 
 
