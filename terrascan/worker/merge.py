@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +15,7 @@ from rasterio.features import geometry_mask
 from rasterio.io import MemoryFile
 from rasterio.windows import Window as PixelWindow
 
+from terrascan.exposure.polygons import severity_polygons
 from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bounds
 from terrascan.pipeline.storage import COG_OPTIONS, Layer, Storage, job_path
 
@@ -47,6 +48,7 @@ class MergeSpec:
 class MergeOutput:
     paths: dict[Layer, str]
     stats: dict[int, tuple[float, float]]  # class: (area, uncertain area) in km2
+    polygons: list[tuple[int, bytes]] = field(default_factory=list)  # burned classes, lon/lat
 
 
 def _layers(sensors: tuple[str, ...]) -> Iterator[Layer]:
@@ -83,6 +85,7 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
     }
     counts = np.zeros((2, max(CLASSES) + 1), np.int64)
     paths: dict[Layer, str] = {}
+    polygons: list[tuple[int, bytes]] = []
     for layer in _layers(spec.sensors):
         paths[layer] = job_path(spec.job_id, layer)
         final = storage.temporary(paths[layer])
@@ -108,12 +111,16 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
                                     data[0][group], minlength=counts.shape[1]
                                 )
                 with memory.open() as mosaic:
+                    if layer == "best":
+                        polygons = severity_polygons(mosaic.read(1), mosaic.transform, spec.epsg)
                     rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
             final.replace(storage.resolve(paths[layer]))
         finally:
             final.unlink(missing_ok=True)
     return MergeOutput(
-        paths, {c: (counts[0, c] * PIXEL_KM2, counts[1, c] * PIXEL_KM2) for c in CLASSES}
+        paths,
+        {c: (counts[0, c] * PIXEL_KM2, counts[1, c] * PIXEL_KM2) for c in CLASSES},
+        polygons,
     )
 
 
