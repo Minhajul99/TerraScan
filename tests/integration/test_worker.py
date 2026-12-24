@@ -5,17 +5,24 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from threading import Thread
 from typing import Any
 
+import numpy as np
 import pytest
+import shapely
+from pyproj import Transformer
+from shapely.geometry import box
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
 
 from terrascan.db.engine import create_db_engine
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window
-from terrascan.worker import queue
+from terrascan.recovery.tile import RecoveryOutput, RecoverySpec, Sums
+from terrascan.worker import loop, queue
 from terrascan.worker.loop import Worker, refuse_admin
 from terrascan.worker.merge import MergeOutput, MergeSpec
 from terrascan.worker.tile import CachedComposite, TileOutput, TileSpec
@@ -193,8 +200,10 @@ def test_merge_waits_for_every_tile_and_runs_once(live: Any) -> None:
     assert task is not None
     assert (task.job_id, len(task.tiles), task.dead, task.missing) == (job, 2, 0, 0)
     with live.worker.begin() as db:
-        assert queue.finish_merge(db, task, merged(None))  # type: ignore[arg-type]
-        assert not queue.finish_merge(db, task, merged(None))  # type: ignore[arg-type]
+        assert queue.store_merge(db, task, merged(None))  # type: ignore[arg-type]
+        assert queue.finish_job(db, task)
+        assert not queue.store_merge(db, task, merged(None))  # type: ignore[arg-type]
+        assert not queue.finish_job(db, task)
     assert rows(
         live.admin, "SELECT status, s1_newest, s2_newest, finished_at > created_at FROM jobs"
     ) == [("succeeded", POST.end, date(2025, 9, 1), True)]
@@ -325,3 +334,168 @@ def test_the_worker_refuses_the_admin_login(live: Any) -> None:
     with pytest.raises(RuntimeError, match="superuser"):
         refuse_admin(live.admin)
     refuse_admin(live.worker)
+
+
+# Exposure (spec §8.2)
+
+
+def add_assets(admin: Engine) -> None:
+    """Buildings of 10 x 10 m and one road along y = 5000, in metres from X0, Y0."""
+    with admin.begin() as db:
+        db.execute(text("TRUNCATE assets_buildings, assets_roads"))
+        for name, source, x in (
+            ("low", "osm", 100),
+            ("next to high", "osm", 495),  # the 10 m buffer reaches the High square
+            ("low and unknown", "msft", 295),
+            ("unknown and moderate", "osm", 395),
+            ("outside", "osm", 5000),
+        ):
+            db.execute(
+                text(
+                    "INSERT INTO assets_buildings (source, source_id, source_date, geom) VALUES "
+                    "(:source, :name, :day, ST_Multi(ST_Transform(ST_MakeEnvelope("
+                    ":x, :y, :x + 10, :y + 10, 32622), 4326)))"
+                ),
+                {
+                    "source": source,
+                    "name": name,
+                    "day": date(2026, 12, 23) if source == "osm" else date(2019, 5, 8),
+                    "x": X0 + x,
+                    "y": Y0 + 50,
+                },
+            )
+        db.execute(
+            text(
+                "INSERT INTO assets_roads (osm_id, highway, source_date, geom) VALUES (7, "
+                "'residential', '2026-12-23', ST_Transform(ST_SetSRID(ST_MakeLine("
+                "ST_MakePoint(:a, :y), ST_MakePoint(:b, :y)), 32622), 4326))"
+            ),
+            {"a": X0 - 1000, "b": X0 + 5000, "y": Y0 + 20},
+        )
+
+
+X0, Y0 = 337_000, 5_290_000  # inside the area of add_job
+
+
+def squares() -> list[tuple[int, bytes]]:
+    """Low, unknown, moderate and high side by side: 300, 100, 100 and 200 m wide, 100 m high."""
+    to_lonlat = Transformer.from_crs(32622, 4326, always_xy=True)
+    found = []
+    for value, start, end in ((2, 0, 300), (5, 300, 400), (3, 400, 500), (4, 510, 710)):
+        shape = box(X0 + start, Y0, X0 + end, Y0 + 100)
+        lonlat = shapely.transform(shape, lambda xy: np.column_stack(to_lonlat.transform(*xy.T)))
+        found.append((value, shapely.to_wkb(lonlat)))
+    return found
+
+
+def merge_with(live: Any, polygons: list[tuple[int, bytes]]) -> uuid.UUID:
+    job = add_job(live.admin, TILES[:1], status="pending")
+
+    def run_merge(spec: MergeSpec) -> MergeOutput:
+        return replace(merged(spec), polygons=polygons)
+
+    worker = Worker(
+        live.worker, "unused", run_tile=lambda _spec, _job: output(), run_merge=run_merge
+    )
+    run_until(live, worker, lambda: job_status(live) == ["succeeded"])
+    assert job_status(live) == ["succeeded"]
+    return job
+
+
+def test_buildings_get_the_most_serious_class_within_10_m(live: Any) -> None:
+    add_assets(live.admin)
+    job = merge_with(live, squares())
+    found = rows(
+        live.admin,
+        "SELECT b.source_id, a.class, a.source FROM affected_assets a JOIN assets_buildings b "
+        "ON b.id = a.asset_id WHERE a.asset_type = 'building' AND job_id = :job ORDER BY 1",
+        job=job,
+    )
+    assert found == [
+        ("low", 2, "osm"),
+        ("low and unknown", 5, "msft"),  # unknown is more serious than Low
+        ("next to high", 4, "osm"),
+        ("unknown and moderate", 3, "osm"),
+    ]
+    roads = rows(
+        live.admin,
+        "SELECT class, length_km FROM affected_assets WHERE asset_type = 'road' ORDER BY 1",
+    )
+    assert [c for c, _ in roads] == [2, 3, 4, 5]
+    assert [km for _, km in roads] == pytest.approx([0.3, 0.1, 0.2, 0.1], rel=2e-3)
+    assert rows(live.admin, "SELECT exposure, osm_date, msft_date FROM results") == [
+        ("available", date(2026, 12, 23), date(2019, 5, 8))
+    ]
+
+
+def test_without_asset_data_the_result_says_so(live: Any) -> None:
+    with live.admin.begin() as db:
+        db.execute(text("TRUNCATE assets_buildings, assets_roads"))
+    merge_with(live, squares())
+    assert rows(live.admin, "SELECT exposure FROM results") == [("no_assets",)]
+
+
+def test_a_failed_exposure_step_keeps_the_map(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object) -> str:
+        raise OperationalError("x", {}, Exception())
+
+    monkeypatch.setattr(loop, "find_affected", broken)
+    monkeypatch.setattr(queue, "BACKOFF_S", (0, 0, 0))
+    merge_with(live, squares())
+    assert rows(live.admin, "SELECT exposure FROM results") == [("failed",)]
+    assert rows(live.admin, "SELECT merge_attempts, error FROM jobs") == [(3, None)]
+
+
+# Recovery (spec §8.4)
+
+
+def test_a_recovery_job_from_queue_to_series(live: Any) -> None:
+    parent = merge_with(live, squares())
+    with live.admin.begin() as db:
+        job = db.scalars(
+            text(
+                "INSERT INTO jobs (user_id, job_type, parent_job_id, geom, epsg, fire_start, "
+                "sensors, pipeline_version) SELECT user_id, 'recovery', id, geom, epsg, "
+                "fire_start, ARRAY['s2'], pipeline_version FROM jobs WHERE id = :p RETURNING id"
+            ),
+            {"p": parent},
+        ).one()
+        for year in (2026, 2027):
+            for tile in TILES[:2]:
+                db.execute(
+                    text("INSERT INTO job_tiles (job_id, tile_id, year) VALUES (:j, :t, :y)"),
+                    {"j": job, "t": tile, "y": year},
+                )
+        db.execute(
+            text(
+                "INSERT INTO fires (source, source_id, year, area_ha, dates_disagree, prescribed, "
+                "ecozone, geom) SELECT 'nbac', y::text, y, 100, false, false, '', "
+                "ST_Multi(ST_MakeEnvelope(-54, 47, -52, 49, 4326)) FROM unnest(ARRAY[2025, 2027]) y"
+            )
+        )
+    seen: list[RecoverySpec] = []
+
+    def tile(spec: TileSpec | RecoverySpec, _: str) -> RecoveryOutput:
+        assert isinstance(spec, RecoverySpec)
+        seen.append(spec)
+        n = 1.0 if spec.year == 2026 else 2.0
+        groups = {0: Sums(1000, 1000, 800, 600), 4: Sums(100, 50, 10 * n, 15 * n)}
+        return RecoveryOutput(groups, date(spec.year, 9, 1))
+
+    run_until(
+        live,
+        Worker(live.worker, "unused", run_tile=tile, run_merge=merged),
+        lambda: job_status(live) == ["succeeded"] * 2,
+    )
+    assert {s.burn_map for s in seen} == {"jobs/x/best.tif"}
+    assert {(s.year, len(s.fires)) for s in seen} == {(2026, 1), (2027, 2)}  # not future fires
+    query = (
+        "SELECT year, class, round(ndvi_mean::numeric, 2)::float, round(nbr_mean::numeric, 2)"
+        "::float, control_nbr_mean, valid_fraction FROM recovery ORDER BY 1, 2"
+    )
+    assert rows(live.admin, query) == [
+        (2026, 4, 0.2, 0.3, 0.6, 0.5),
+        (2027, 4, 0.4, 0.6, 0.6, 0.5),
+    ]
+    newest = rows(live.admin, "SELECT s2_newest FROM jobs WHERE job_type = 'recovery'")
+    assert newest == [(date(2027, 9, 1),)]

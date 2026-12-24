@@ -17,9 +17,13 @@ from shapely import from_wkb, to_wkb
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from terrascan.exposure.join import find_affected, record
+from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import tiles_covering
 from terrascan.logs import job_context, redact, setup_logging
 from terrascan.pipeline.isolate import run_isolated
+from terrascan.recovery.series import add_up, newest_image
+from terrascan.recovery.tile import RecoveryOutput, RecoverySpec, process_year
 from terrascan.telemetry import continue_trace, meter, tracer
 from terrascan.worker import queue
 from terrascan.worker.merge import MergeOutput, MergeSpec, merge_rasters
@@ -31,6 +35,7 @@ IDLE_S = 0.5
 REAP_EVERY_S = 60.0
 DATABASE_WAIT_S = 5.0
 MERGE_TIMEOUT_S = 300.0
+EXPOSURE_TIMEOUT_MS = 180_000  # per statement, and there are two
 
 _tiles = meter.create_counter("terrascan.tiles", description="Tiles by outcome")
 _tile_time = meter.create_histogram("terrascan.tile.duration", unit="s")
@@ -39,10 +44,14 @@ _job_age = meter.create_gauge("terrascan.newest_image.age", unit="d")
 _queue = meter.create_gauge("terrascan.queue.length", description="Tasks waiting")
 
 
-def _tile_in_child(spec: TileSpec, job_id: str) -> TileOutput:
+Spec = TileSpec | RecoverySpec
+Output = TileOutput | RecoveryOutput
+
+
+def _tile_in_child(spec: Spec, job_id: str) -> Output:
     setup_logging()
     with job_context(job_id):
-        return process_tile(spec)
+        return process_year(spec) if isinstance(spec, RecoverySpec) else process_tile(spec)
 
 
 def _merge_in_child(spec: MergeSpec) -> MergeOutput:
@@ -73,12 +82,12 @@ class Worker:
     lease_s: float = queue.LEASE_S
     reap_every_s: float = REAP_EVERY_S
     # A tile that hangs is killed. The queue tries it again, so one attempt is enough here.
-    run_tile: Callable[[TileSpec, str], TileOutput] | None = None
+    run_tile: Callable[[Spec, str], Output] | None = None
     run_merge: Callable[[MergeSpec], MergeOutput] | None = None
     name: str = field(default_factory=worker_name)
     stop: Event = field(default_factory=Event)
 
-    def _tile(self, spec: TileSpec, job_id: str) -> TileOutput:
+    def _tile(self, spec: Spec, job_id: str) -> Output:
         if self.run_tile is not None:
             return self.run_tile(spec, job_id)
         return run_isolated(_tile_in_child, spec, job_id, timeout_s=self.tile_timeout_s, attempts=1)
@@ -127,6 +136,9 @@ class Worker:
     def merge(self, task: queue.MergeTask) -> None:
         context = continue_trace(task.traceparent)
         with job_context(task.job_id), tracer.start_as_current_span("merge", context=context):
+            if task.job_type == "recovery":
+                self.finish_recovery(task)
+                return
             if not task.tiles:
                 with self.engine.begin() as db:
                     queue.fail_merge(db, task, "no tile succeeded", final=True)
@@ -153,7 +165,8 @@ class Worker:
                 logger.warning("merge failed: %s", reason[: queue.MAX_ERROR])
                 return
             with self.engine.begin() as db:
-                stored = queue.finish_merge(db, task, output)
+                stored = queue.store_merge(db, task, output, self.lease_s)
+            stored = stored and self._expose(task)
             for sensor, newest in (("s1", task.s1_newest), ("s2", task.s2_newest)):
                 if newest is not None:
                     age = (datetime.now(UTC).date() - newest).days
@@ -164,6 +177,46 @@ class Worker:
                 len(task.tiles),
                 task.dead,
             )
+
+    def _expose(self, task: queue.MergeTask) -> bool:
+        """Buildings and roads (spec §8.2), then the end of the job.
+
+        The map is stored by now. So when this step fails for good, the job still succeeds,
+        and the result says that the list of assets is missing.
+        """
+        area = from_wkb(task.area_wkb)
+        try:
+            with self.engine.begin() as db:
+                # For this transaction only.
+                timeout = text("SELECT set_config('statement_timeout', :ms, true)")
+                db.execute(timeout, {"ms": str(EXPOSURE_TIMEOUT_MS)})
+                if in_nl(area):
+                    exposure = find_affected(db, task.job_id)
+                else:
+                    exposure = "outside_region"
+                    record(db, task.job_id, exposure)
+                done = queue.finish_job(db, task)
+        except SQLAlchemyError as error:
+            logger.warning("exposure failed: %s", type(error).__name__)
+            with self.engine.begin() as db:
+                if not queue.last_attempt(task):
+                    queue.fail_merge(db, task, f"exposure: {type(error).__name__}")
+                    return False
+                record(db, task.job_id, "failed")
+                return queue.finish_job(db, task)
+        logger.info("exposure: %s", exposure)
+        return done
+
+    def finish_recovery(self, task: queue.MergeTask) -> None:
+        """Add up the tiles of a recovery job. Only numbers, so no process of its own."""
+        with self.engine.begin() as db:
+            sums = queue.tile_stats(db, task)
+            if not sums:
+                queue.fail_merge(db, task, "no tile succeeded", final=True)
+                logger.error("job failed: no tile succeeded")
+                return
+            stored = queue.finish_recovery(db, task, add_up(sums), newest_image(sums))
+        logger.info("recovery %s: %d tiles", "stored" if stored else "too late", len(sums))
 
     def _fill(self, pool: ThreadPoolExecutor, free: int) -> list[Future[None]]:
         """Start merges first: they are short, and somebody waits for the map."""

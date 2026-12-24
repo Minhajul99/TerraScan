@@ -5,6 +5,7 @@ being processed. A worker may only finish what it still holds: after its lease e
 task belongs to somebody else.
 """
 
+import json
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -14,16 +15,42 @@ from typing import Any
 from sqlalchemy import Connection, delete, text
 from sqlalchemy.dialects.postgresql import insert
 
-from terrascan.db.models import Composite, Result, SeverityStat, TileResult
+from terrascan.db.models import (
+    Composite,
+    Recovery,
+    Result,
+    SeverityPolygon,
+    SeverityStat,
+    TileResult,
+)
+from terrascan.grid.tiling import TileId, tile_box_lonlat
 from terrascan.pipeline.storage import Layer
-from terrascan.pipeline.windows import Window
+from terrascan.pipeline.windows import Window, summer
+from terrascan.recovery.series import YearClass
+from terrascan.recovery.tile import RecoveryOutput, RecoverySpec
 from terrascan.worker.merge import MergeOutput, TileFiles
-from terrascan.worker.tile import CachedComposite, ModelRef, TileOutput, TileSpec, usable_cache
+from terrascan.worker.tile import (
+    CachedComposite,
+    ModelRef,
+    TileOutput,
+    TileSpec,
+    in_windows,
+    usable_cache,
+)
 
 LEASE_S = 600
 MAX_ATTEMPTS = 3
 BACKOFF_S = (30, 120, 480)  # after the first, second and third failure
 MAX_ERROR = 500  # characters
+
+
+@dataclass(frozen=True)
+class RecoveryPart:
+    """What a recovery task has on top of a severity task."""
+
+    year: int
+    burn_map: str  # the best-available layer of the parent job
+    fires: tuple[bytes, ...]  # known perimeters near the tile, longitude and latitude
 
 
 @dataclass(frozen=True)
@@ -33,15 +60,29 @@ class TileTask:
     tile_id: str
     attempt: int
     traceparent: str | None
-    pre: Window
-    post: Window
+    pre: Window | None  # empty for recovery
+    post: Window | None
     sensors: tuple[Any, ...]
     sev: ModelRef | None
     sar: ModelRef | None
     pipeline_version: str
     cached: tuple[CachedComposite, ...]
+    recovery: RecoveryPart | None = None
 
-    def spec(self, storage: str) -> TileSpec:
+    def spec(self, storage: str) -> TileSpec | RecoverySpec:
+        if self.recovery is not None:
+            return RecoverySpec(
+                tile_id=self.tile_id,
+                year=self.recovery.year,
+                burn_map=self.recovery.burn_map,
+                fires=self.recovery.fires,
+                pipeline_version=self.pipeline_version,
+                cached=self.cached,
+                storage=storage,
+                today=datetime.now(UTC).date(),
+            )
+        if self.pre is None or self.post is None:
+            raise RuntimeError("the job has no windows")
         return TileSpec(
             tile_id=self.tile_id,
             pre=self.pre,
@@ -77,8 +118,9 @@ _TASKS = text("""
     SELECT t.id, t.job_id, t.tile_id, t.attempts, j.traceparent, j.pre_start, j.pre_end,
         j.post_start, j.post_end, j.sensors, j.pipeline_version,
         j.sev_model_version, sev.sha256 AS sev_sha256,
-        j.sar_model_version, sar.sha256 AS sar_sha256
+        j.sar_model_version, sar.sha256 AS sar_sha256, t.year, parent.best_path AS burn_map
     FROM job_tiles t JOIN jobs j ON j.id = t.job_id
+    LEFT JOIN results parent ON parent.job_id = j.parent_job_id
     LEFT JOIN model_versions sev ON sev.id = j.sev_model_version
     LEFT JOIN model_versions sar ON sar.id = j.sar_model_version
     WHERE t.id = ANY(:ids) ORDER BY t.id
@@ -89,15 +131,21 @@ _COMPOSITES = text("""
 """)
 
 
+# Fires up to the year of the images. Older or newer ones do not matter for that year.
+_FIRES = text("""
+    SELECT ST_AsBinary(geom) FROM fires
+    WHERE ST_Intersects(geom, ST_MakeEnvelope(:west, :south, :east, :north, 4326))
+        AND ST_Dimension(geom) = 2 AND year <= :year
+""")
+
+
 def _model(version: str | None, sha256: str | None) -> ModelRef | None:
     return ModelRef(version, sha256) if version and sha256 else None
 
 
-def _composites(
-    db: Connection, tile: str, version: str, pre: Window, post: Window
-) -> tuple[CachedComposite, ...]:
+def _composites(db: Connection, tile: str, version: str) -> list[CachedComposite]:
     rows = db.execute(_COMPOSITES, {"tile": tile, "version": version})
-    entries = [
+    return [
         CachedComposite(
             sensor=r.sensor,
             window=Window(r.window_start, r.window_end),
@@ -109,7 +157,14 @@ def _composites(
         )
         for r in rows
     ]
-    return usable_cache(entries, pre, post)
+
+
+def _recovery(db: Connection, tile: str, year: int, burn_map: str | None) -> RecoveryPart:
+    if burn_map is None:
+        raise RuntimeError("the severity job of a recovery job has no map")
+    west, south, east, north = tile_box_lonlat(TileId.parse(tile))
+    box = {"west": west, "south": south, "east": east, "north": north, "year": year}
+    return RecoveryPart(year, burn_map, tuple(bytes(g) for g in db.scalars(_FIRES, box)))
 
 
 def claim_tiles(
@@ -122,7 +177,13 @@ def claim_tiles(
     db.execute(_START_JOBS, {"ids": ids})
     tasks = []
     for r in db.execute(_TASKS, {"ids": ids}).all():
-        pre, post = Window(r.pre_start, r.pre_end), Window(r.post_start, r.post_end)
+        entries = _composites(db, r.tile_id, r.pipeline_version)
+        pre = post = None
+        if r.year is None:
+            pre, post = Window(r.pre_start, r.pre_end), Window(r.post_start, r.post_end)
+            cached = usable_cache(entries, pre, post)
+        else:
+            cached = in_windows(entries, summer(r.year))
         tasks.append(
             TileTask(
                 id=r.id,
@@ -136,7 +197,8 @@ def claim_tiles(
                 sev=_model(r.sev_model_version, r.sev_sha256),
                 sar=_model(r.sar_model_version, r.sar_sha256),
                 pipeline_version=r.pipeline_version,
-                cached=_composites(db, r.tile_id, r.pipeline_version, pre, post),
+                cached=cached,
+                recovery=_recovery(db, r.tile_id, r.year, r.burn_map) if r.year else None,
             )
         )
     return tasks
@@ -152,7 +214,12 @@ _FAILED = text(
 )
 
 
-def finish_tile(db: Connection, task: TileTask, worker: str, output: TileOutput) -> bool:
+_STATS = text("UPDATE job_tiles SET stats = CAST(:stats AS jsonb) WHERE id = :id")
+
+
+def finish_tile(
+    db: Connection, task: TileTask, worker: str, output: TileOutput | RecoveryOutput
+) -> bool:
     """Store the result and mark the task done, together. False if the lease was lost."""
     held = {"id": task.id, "worker": worker, "attempt": task.attempt}
     if db.execute(_DONE, held).rowcount != 1:
@@ -177,6 +244,11 @@ def finish_tile(db: Connection, task: TileTask, worker: str, output: TileOutput)
             .values(**key, **values)
             .on_conflict_do_update(constraint="uq_composites_key", set_=values)
         )
+    if isinstance(output, RecoveryOutput):
+        db.execute(_STATS, {"id": task.id, "stats": json.dumps(output.stats())})
+        return True
+    if task.pre is None or task.post is None:
+        raise RuntimeError("the job has no windows")
     key = {
         "tile_id": task.tile_id,
         "pre_start": task.pre.start,
@@ -261,6 +333,7 @@ def queue_length(db: Connection) -> int:
 @dataclass(frozen=True)
 class MergeTask:
     job_id: uuid.UUID
+    job_type: str
     attempt: int
     traceparent: str | None
     epsg: int
@@ -280,12 +353,12 @@ _CLAIM_MERGE = text("""
     WHERE id = (
         SELECT j.id FROM jobs j
         WHERE j.status IN ('queued', 'running', 'merging', 'exposure')
-            AND j.job_type = 'severity' AND j.merge_attempts < :max
+            AND j.merge_attempts < :max
             AND (j.merge_lease_until IS NULL OR j.merge_lease_until < now())
             AND NOT EXISTS (
                 SELECT FROM job_tiles t WHERE t.job_id = j.id AND t.status NOT IN ('done', 'dead'))
         ORDER BY j.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING id, merge_attempts, traceparent, epsg, sensors, ST_AsBinary(geom) AS area
+    RETURNING id, job_type, merge_attempts, traceparent, epsg, sensors, ST_AsBinary(geom) AS area
 """)
 _MERGE_TILES = text("""
     SELECT t.tile_id, t.status, r.id AS result, r.severity_path, r.radar_path, r.best_path,
@@ -319,6 +392,7 @@ def claim_merge(db: Connection, lease_s: float = LEASE_S) -> MergeTask | None:
     found = [r for r in done if r.result is not None]
     return MergeTask(
         job_id=job.id,
+        job_type=job.job_type,
         attempt=job.merge_attempts,
         traceparent=job.traceparent,
         epsg=job.epsg,
@@ -329,17 +403,26 @@ def claim_merge(db: Connection, lease_s: float = LEASE_S) -> MergeTask | None:
             for r in found
         ),
         dead=len(rows) - len(done),
-        missing=len(done) - len(found),
+        missing=len(done) - len(found) if job.job_type == "severity" else 0,
         s1_newest=_newest([r.s1_newest for r in found]),
         s2_newest=_newest([r.s2_newest for r in found]),
     )
 
 
-_MERGE_HELD = "id = :job AND status = 'merging' AND merge_attempts = :attempt"
+_MERGE_HELD = "id = :job AND status IN ('merging', 'exposure') AND merge_attempts = :attempt"
+_EXPOSURE = text(
+    "UPDATE jobs SET status = 'exposure', "  # noqa: S608 - constant
+    "merge_lease_until = now() + make_interval(secs => :lease) WHERE " + _MERGE_HELD
+)
 _FINISH_JOB = text(
     "UPDATE jobs SET status = :status, finished_at = now(), merge_lease_until = NULL, "  # noqa: S608 - constant
     "error = NULL, s1_newest = :s1, s2_newest = :s2 WHERE " + _MERGE_HELD
 )
+_POLYGONS = text("""
+    INSERT INTO severity_polygons (job_id, class, geom)
+    SELECT :job, class, ST_GeomFromWKB(shape, 4326)
+    FROM unnest(CAST(:classes AS smallint[]), CAST(:shapes AS bytea[])) AS p(class, shape)
+""")
 _FAIL_JOB = text(
     "UPDATE jobs SET error = :error, "  # noqa: S608 - constant
     "status = CASE WHEN :final THEN 'failed' ELSE status END, "
@@ -349,19 +432,27 @@ _FAIL_JOB = text(
 )
 
 
-def finish_merge(db: Connection, task: MergeTask, output: MergeOutput) -> bool:
-    """Store the map and the areas and end the job, together. False if the lease was lost."""
-    changed = db.execute(
-        _FINISH_JOB,
-        {
-            "job": task.job_id,
-            "attempt": task.attempt,
-            "status": "partial" if task.dead else "succeeded",
-            "s1": task.s1_newest,
-            "s2": task.s2_newest,
-        },
-    ).rowcount
-    if changed != 1:
+def finish_job(db: Connection, task: MergeTask, s2_newest: date | None = None) -> bool:
+    """End the job. False if the lease was lost."""
+    values = {
+        "job": task.job_id,
+        "attempt": task.attempt,
+        "status": "partial" if task.dead else "succeeded",
+        "s1": task.s1_newest,
+        "s2": s2_newest or task.s2_newest,
+    }
+    return bool(db.execute(_FINISH_JOB, values).rowcount == 1)
+
+
+def store_merge(
+    db: Connection, task: MergeTask, output: MergeOutput, lease_s: float = LEASE_S
+) -> bool:
+    """Store the map, areas and polygons, and go on to the exposure step.
+
+    False if the lease was lost.
+    """
+    held = {"job": task.job_id, "attempt": task.attempt, "lease": lease_s}
+    if db.execute(_EXPOSURE, held).rowcount != 1:
         return False
     layers: tuple[Layer, ...] = ("severity", "radar", "best", "source")
     paths = {f"{layer}_path": output.paths.get(layer) for layer in layers}
@@ -378,12 +469,56 @@ def finish_merge(db: Connection, task: MergeTask, output: MergeOutput) -> bool:
             for c, (area, unsure) in output.stats.items()
         ],
     )
+    db.execute(delete(SeverityPolygon).where(SeverityPolygon.job_id == task.job_id))
+    if output.polygons:
+        classes, shapes = zip(*output.polygons, strict=True)
+        db.execute(
+            _POLYGONS, {"job": task.job_id, "classes": list(classes), "shapes": list(shapes)}
+        )
     return True
+
+
+def tile_stats(db: Connection, task: MergeTask) -> list[tuple[int, dict[str, Any]]]:
+    """(year, sums) of every finished recovery tile."""
+    query = text(
+        "SELECT year, stats FROM job_tiles WHERE job_id = :job AND status = 'done' ORDER BY id"
+    )
+    return [(r.year, r.stats) for r in db.execute(query, {"job": task.job_id})]
+
+
+def finish_recovery(
+    db: Connection, task: MergeTask, series: Sequence[YearClass], newest: date | None
+) -> bool:
+    """Store the series and end the job, together. False if the lease was lost."""
+    if not finish_job(db, task, newest):
+        return False
+    db.execute(delete(Recovery).where(Recovery.job_id == task.job_id))
+    if series:
+        db.execute(
+            insert(Recovery.__table__),  # type: ignore[arg-type]
+            [
+                {
+                    "job_id": task.job_id,
+                    "year": row.year,
+                    "class": row.severity_class,
+                    "ndvi_mean": row.ndvi_mean,
+                    "nbr_mean": row.nbr_mean,
+                    "control_nbr_mean": row.control_nbr_mean,
+                    "valid_fraction": row.valid_fraction,
+                }
+                for row in series
+            ],
+        )
+    return True
+
+
+def last_attempt(task: MergeTask) -> bool:
+    return task.attempt >= MAX_ATTEMPTS
 
 
 def fail_merge(db: Connection, task: MergeTask, error: str, final: bool = False) -> None:
     """Try again after a wait, or fail the job after MAX_ATTEMPTS."""
-    final = final or task.attempt >= MAX_ATTEMPTS
+    final = final or last_attempt(task)
     db.execute(
         _FAIL_JOB,
         {
