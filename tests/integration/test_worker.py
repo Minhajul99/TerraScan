@@ -78,6 +78,8 @@ def output(newest: date = POST.end, composites: tuple[CachedComposite, ...] = ()
         radar_path="r.tif",
         best_path="b.tif",
         source_path="o.tif",
+        before_path="p.tif",
+        after_path="q.tif",
         pre_fallback=False,
         mixed_geometry=False,
         s1_newest=newest,
@@ -89,7 +91,7 @@ def output(newest: date = POST.end, composites: tuple[CachedComposite, ...] = ()
 
 
 def merged(_: MergeSpec) -> MergeOutput:
-    layers = ("severity", "radar", "best", "source")
+    layers = ("severity", "radar", "best", "source", "before", "after")
     return MergeOutput(
         {name: f"jobs/x/{name}.tif" for name in layers},  # type: ignore[misc]
         {c: (c * 1.0, 0.5) for c in (1, 2, 3, 4, 5)},

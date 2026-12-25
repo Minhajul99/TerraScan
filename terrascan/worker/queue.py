@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, get_args
 
 from sqlalchemy import Connection, delete, text
 from sqlalchemy.dialects.postgresql import insert
@@ -265,6 +265,8 @@ def finish_tile(
         "radar_path": output.radar_path,
         "best_path": output.best_path,
         "source_path": output.source_path,
+        "before_path": output.before_path,
+        "after_path": output.after_path,
         "pre_fallback": output.pre_fallback,
         "mixed_geometry": output.mixed_geometry,
         "s1_newest": output.s1_newest,
@@ -362,7 +364,7 @@ _CLAIM_MERGE = text("""
 """)
 _MERGE_TILES = text("""
     SELECT t.tile_id, t.status, r.id AS result, r.severity_path, r.radar_path, r.best_path,
-        r.source_path, r.s1_newest, r.s2_newest
+        r.source_path, r.before_path, r.after_path, r.s1_newest, r.s2_newest
     FROM job_tiles t JOIN jobs j ON j.id = t.job_id
     LEFT JOIN tile_results r ON r.tile_id = t.tile_id
         AND r.pre_start = j.pre_start AND r.pre_end = j.pre_end
@@ -399,7 +401,15 @@ def claim_merge(db: Connection, lease_s: float = LEASE_S) -> MergeTask | None:
         area_wkb=bytes(job.area),
         sensors=tuple(job.sensors),
         tiles=tuple(
-            TileFiles(r.tile_id, r.severity_path, r.radar_path, r.best_path, r.source_path)
+            TileFiles(
+                r.tile_id,
+                r.severity_path,
+                r.radar_path,
+                r.best_path,
+                r.source_path,
+                r.before_path,
+                r.after_path,
+            )
             for r in found
         ),
         dead=len(rows) - len(done),
@@ -454,8 +464,7 @@ def store_merge(
     held = {"job": task.job_id, "attempt": task.attempt, "lease": lease_s}
     if db.execute(_EXPOSURE, held).rowcount != 1:
         return False
-    layers: tuple[Layer, ...] = ("severity", "radar", "best", "source")
-    paths = {f"{layer}_path": output.paths.get(layer) for layer in layers}
+    paths = {f"{layer}_path": output.paths.get(layer) for layer in get_args(Layer)}
     db.execute(
         insert(Result)
         .values(job_id=task.job_id, **paths)
