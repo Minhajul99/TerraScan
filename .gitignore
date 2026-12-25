@@ -16,6 +16,8 @@ node_modules/
 dist/
 build/
 coverage/
+playwright-report/
+test-results/
 *.log
 
 # Secrets and local config
