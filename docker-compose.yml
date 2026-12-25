@@ -18,7 +18,7 @@ services:
   # Without the profile only the database starts, for development outside containers.
   api:
     profiles: [app]
-    build: .
+    build: {context: ., target: app}
     image: terrascan:local
     command: ["python", "-m", "terrascan.api"]
     environment:
@@ -32,6 +32,7 @@ services:
       TERRASCAN_AUTH_AUDIENCE: ${TERRASCAN_AUTH_AUDIENCE:-}
       TERRASCAN_AUTH_JWKS_URL: ${TERRASCAN_AUTH_JWKS_URL:-}
       TERRASCAN_TITILER_URL: http://titiler:8000
+      TERRASCAN_EXPLAIN_URL: http://explain:8001
       TERRASCAN_API_HOST: 0.0.0.0   # inside the container, the port below is localhost only
     ports:
       - "127.0.0.1:8000:8000"
@@ -51,7 +52,7 @@ services:
 
   worker:
     profiles: [app]
-    build: .
+    build: {context: ., target: app}
     image: terrascan:local
     command: ["python", "-m", "terrascan.worker"]
     environment:
@@ -80,6 +81,24 @@ services:
       PORT: "8000"
       WEB_CONCURRENCY: "2"
       GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+    volumes:
+      - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro
+    networks: [tiles]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+
+  # Grad-CAM (spec §7.7). It has no sign-in, so like TiTiler: no port, no internet, files
+  # read-only. The API checks the owner first.
+  explain:
+    profiles: [app]
+    build: {context: ., target: explain}
+    image: terrascan-explain:local
+    environment:
+      TERRASCAN_STORAGE_DIR: /data
+      TERRASCAN_EXPLAIN_HOST: 0.0.0.0   # inside the container, there is no port outside
     volumes:
       - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro
     networks: [tiles]
