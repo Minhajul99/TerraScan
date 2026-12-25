@@ -14,6 +14,7 @@ from terrascan.api import (
     areas,
     assets,
     events,
+    explain,
     fires,
     health,
     jobs,
@@ -29,6 +30,7 @@ from terrascan.api.settings import ApiSettings
 from terrascan.db.engine import create_db_engine
 
 PREFIX = "/api/v1"
+MAX_QUERY_SECONDS = 10  # so that one request cannot keep the database busy
 
 
 def _verifier(settings: ApiSettings) -> TokenVerifier | None:
@@ -42,20 +44,25 @@ def _verifier(settings: ApiSettings) -> TokenVerifier | None:
     return TokenVerifier(issuer, audience, JwksKeys.from_url(url))
 
 
+def _internal(url: str | None, seconds: float) -> httpx.AsyncClient | None:
+    """A client for one of our own services, which never sends us elsewhere."""
+    if url is None:
+        return None
+    return httpx.AsyncClient(base_url=url, timeout=seconds, follow_redirects=False)
+
+
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     settings = settings or ApiSettings()  # type: ignore[call-arg]  # filled from the environment
-    engine = create_db_engine(settings.sqlalchemy_url())
-    titiler = (
-        httpx.AsyncClient(base_url=settings.titiler_url, timeout=15.0, follow_redirects=False)
-        if settings.titiler_url
-        else None
-    )
+    engine = create_db_engine(settings.sqlalchemy_url(), max_seconds=MAX_QUERY_SECONDS)
+    titiler = _internal(settings.titiler_url, seconds=15)
+    explainer = _internal(settings.explain_url, seconds=60)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
-        if titiler is not None:
-            await titiler.aclose()
+        for client in (titiler, explainer):
+            if client is not None:
+                await client.aclose()
         engine.dispose()
 
     app = FastAPI(
@@ -76,6 +83,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.state.map_limiter = RateLimiter(settings.map_tiles_per_minute)
     app.state.open_streams = Counter()
     app.state.titiler = titiler
+    app.state.explainer = explainer
     add_error_handlers(app)
     # The last one added runs first.
     app.add_middleware(BodyLimit)
@@ -86,6 +94,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     app.add_middleware(SecurityHeaders)
-    for module in (health, fires, areas, windows, jobs, events, layers, assets, recovery):
+    modules = (health, fires, areas, windows, jobs, events, layers, assets, recovery, explain)
+    for module in modules:
         app.include_router(module.router, prefix=PREFIX)
     return app
