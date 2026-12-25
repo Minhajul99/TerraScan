@@ -2,9 +2,10 @@
 
     python -m terrascan.ml.register
 
-Copies each ONNX file into the storage folder after its sha256 matches, writes it to the
-model_versions table and makes it the active one of its kind. It connects as the admin,
-because no app may change models.
+Copies each ONNX file, and the PyTorch weights of the optical model for Grad-CAM, into the
+storage folder after its sha256 matches. Writes the model to the model_versions table and
+makes it the active one of its kind. It connects as the admin, because no app may change
+models.
 """
 
 import re
@@ -18,10 +19,10 @@ from terrascan.db.engine import create_db_engine
 from terrascan.db.models import ModelVersion
 from terrascan.ml.gate import ROOT, read_registry
 from terrascan.ml.onnx_model import ModelHashError, sha256_of
-from terrascan.pipeline.storage import Storage, model_path
+from terrascan.pipeline.storage import Storage, model_path, weights_path
 from terrascan.worker.settings import StorageSettings
 
-ONNX_DIR = ROOT / "data" / "models" / "onnx"
+MODELS_DIR = ROOT / "data" / "models"
 CHIPS_POINTER = ROOT / "data" / "chips.dvc"
 KINDS = {"optical": "sev", "radar": "sar"}
 
@@ -34,27 +35,38 @@ def chips_hash(pointer: Path = CHIPS_POINTER) -> str | None:
     return found.group(1) if found else None
 
 
+def _copy(storage: Storage, source: Path, path: str, sha256: str) -> None:
+    """Copy a file, unless it is there already. Only the registered file gets its final name."""
+    target = storage.resolve(path)
+    if target.exists() and sha256_of(target) == sha256:
+        return
+    part = storage.temporary(path)
+    shutil.copyfile(source, part)
+    if sha256_of(part) != sha256:
+        part.unlink()
+        raise ModelHashError(f"{source.name} is not the registered file")
+    part.replace(target)
+
+
 def register(
     engine: Engine,
     storage: Storage,
     registry: dict[str, dict[str, str | float]],
-    onnx_dir: Path = ONNX_DIR,
+    models_dir: Path = MODELS_DIR,
 ) -> list[str]:
     """Copy, record and activate every model. Running it again changes nothing."""
     names = []
     for kind, entry in registry.items():
         version, sha256 = str(entry["version"]), str(entry["onnx_sha256"])
-        target = storage.resolve(model_path(version))
-        if not target.exists() or sha256_of(target) != sha256:
-            part = storage.temporary(model_path(version))
-            shutil.copyfile(onnx_dir / f"{version}.onnx", part)
-            if sha256_of(part) != sha256:
-                part.unlink()
-                raise ModelHashError(f"{version}.onnx is not the registered file")
-            part.replace(target)
+        _copy(storage, models_dir / "onnx" / f"{version}.onnx", model_path(version), sha256)
+        weights = entry.get("weights_sha256")
+        if weights is not None:
+            source = models_dir / kind / str(entry["mlflow_run_id"]) / "best.pt"
+            _copy(storage, source, weights_path(version), str(weights))
         values = {
             "kind": KINDS[kind],
             "sha256": sha256,
+            "weights_sha256": weights,
             "mean_iou": entry.get("regression_mIoU"),
             "mlflow_run_id": entry.get("mlflow_run_id"),
             "dvc_data_hash": chips_hash(),

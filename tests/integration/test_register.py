@@ -30,22 +30,28 @@ def active(live: Any) -> list[tuple[str, str]]:
 
 
 def test_a_new_version_replaces_the_active_one(live: Any, tmp_path: Path) -> None:
-    (tmp_path / "sev-2.onnx").write_bytes(b"a model")
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx/sev-2.onnx").write_bytes(b"a model")
+    (tmp_path / "optical/run").mkdir(parents=True)
+    (tmp_path / "optical/run/best.pt").write_bytes(b"weights")
     storage = Storage(tmp_path / "blob")
     entry: dict[str, str | float] = {
         "version": "sev-2",
         "onnx_sha256": SHA,
         "mlflow_run_id": "run",
         "regression_mIoU": 0.5,
+        "weights_sha256": hashlib.sha256(b"weights").hexdigest(),
     }
     for _ in range(2):  # running it again changes nothing
         assert register(live.admin, storage, {"optical": entry}, tmp_path) == ["sev-2"]
     assert active(live) == [("sar", "sar-1"), ("sev", "sev-2")]
     assert (tmp_path / "blob/models/sev-2/model.onnx").read_bytes() == b"a model"
+    assert (tmp_path / "blob/models/sev-2/weights.pt").read_bytes() == b"weights"
 
 
 def test_a_changed_file_is_refused(live: Any, tmp_path: Path) -> None:
-    (tmp_path / "sev-2.onnx").write_bytes(b"another model")
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx/sev-2.onnx").write_bytes(b"another model")
     storage = Storage(tmp_path / "blob")
     with pytest.raises(ModelHashError):
         register(
