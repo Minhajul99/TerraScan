@@ -32,6 +32,7 @@ terrascan/            Python package (shared by api, worker, ml)
   recovery/           Yearly composites, control ring, recovery index
   api/                FastAPI app, routers, schemas, auth, limits
   worker/             Claim loop, lease reaper, tile processor, merge
+  explain/            Internal Grad-CAM service, the only service with PyTorch
   db/                 SQLAlchemy models, Alembic migrations
 frontend/             React + TypeScript + MapLibre (Vite)
 notebooks/            Spikes only. No code that others import.
@@ -58,9 +59,10 @@ Local development uses a conda env with Python 3.13, defined in [environment.yml
   - `requirements.txt`: runtime (API, workers)
   - `requirements-dev.txt`: runtime + tests, lint, audit
   - `requirements-ml.txt`: runtime + training (torch, MLflow, DVC, notebooks)
+  - `requirements-explain.txt`: runtime + CPU torch, only for the image of the explain service
 - `pyproject.toml` (T-0.1) holds the package and tool config (ruff, mypy, pytest), not dependencies.
 - Any existing conda env that matches `environment.yml` works. Don't create a second env if the developer already has one that matches.
-- CI and Docker images use Python 3.13 with pip, installing from the Linux-generated locks: `requirements-lock.txt` (images) and `requirements-dev-lock.txt` (CI). Regenerate a lock whenever its source requirements file changes. The command is in each lock file's header.
+- CI and Docker images use Python 3.13 with pip, installing from the Linux-generated locks: `requirements-lock.txt` (images), `requirements-explain-lock.txt` (added to it in the explain image) and `requirements-dev-lock.txt` (CI). Regenerate a lock whenever its source requirements file changes. The command is in each lock file's header.
 - When you add a conda-level dependency, add it to `environment.yml`. When you add a Python package, add it to the matching requirements file with a `~=` range.
 
 Setup (once per clone):
@@ -84,7 +86,8 @@ python -m terrascan.ml.register        # copy the models to data/blob and make t
 python -m terrascan.exposure.assets 2026-12-23   # NL buildings and roads, date of a Geofabrik extract
 python -m terrascan.api                # the API on http://127.0.0.1:8000/api/v1/docs
 python -m terrascan.worker             # processes jobs, stop with Ctrl+C
-docker compose --profile app up -d --build   # or: API, worker and TiTiler in containers
+docker compose --profile app up -d --build   # or: all services in containers, with TiTiler and explain
+python -m terrascan.explain            # Grad-CAM on port 8001, needs requirements-ml.txt. Never public
 python -m terrascan.labels.catalogue   # load the fires table from web services
 python -m terrascan.labels.selection   # choose the dataset fires (about 20 min, resumes if stopped)
 python -m terrascan.labels.chips       # training chips into data/chips/ (about 5 h, resumes if stopped)
@@ -112,7 +115,21 @@ pre-commit run --all-files   # all hooks: whitespace, yaml/toml, gitleaks, ruff,
 
 `docker compose down` stops the database and keeps its data. `docker compose down -v` also **deletes** the data volume.
 
-Still to come: the frontend commands (T-7.1).
+Frontend, in `frontend/` (Node 22.13 or newer):
+
+```
+npm ci                       # exactly the lock file; install scripts are off (.npmrc)
+npm run dev                  # http://localhost:5173, the only address the local API allows
+                             # another API: set VITE_API_URL, for example http://127.0.0.1:8000/api/v1
+npm run lint                 # ESLint, strict and type-checked
+npm test                     # Jest
+npm run build                # type check, then the build into frontend/dist
+npm run e2e                  # Playwright, main flow. First: docker compose --profile app up -d --build
+                             # and once: npx playwright install chromium (or set E2E_BROWSER=msedge)
+npx playwright test responsive   # only the layout at eight screen sizes, needs no services
+```
+
+New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 0025).
 
 ## Invariants (do not break)
 
