@@ -6,6 +6,7 @@ The tiles hold a pattern that can be counted by hand:
 The polygon covers everything but the outer 100 pixels on each side.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,13 @@ def write(storage: Storage, tile: TileId, layer: str, value: int, sure: np.ndarr
     return path
 
 
+def photo(storage: Storage, tile: TileId, layer: str, value: int) -> str:
+    path = f"tiles/{tile}/x/{layer}.tif"
+    data = np.stack([np.full((256, 256), value + band, np.uint8) for band in range(3)])
+    storage.write_raster(path, data, tile_geobox(tile, halo_px=0), nodata=0)
+    return path
+
+
 @pytest.fixture
 def spec(tmp_path: Path) -> MergeSpec:
     storage = Storage(tmp_path)
@@ -46,6 +54,8 @@ def spec(tmp_path: Path) -> MergeSpec:
                 radar=write(storage, tile, "radar", 2, sure),
                 best=write(storage, tile, "best", value, certainty),
                 source=write(storage, tile, "source", source, sure),
+                before=photo(storage, tile, "before", 40),
+                after=photo(storage, tile, "after", 80),
             )
         )
     minx, miny, _, _ = tile_bounds(C)
@@ -71,7 +81,8 @@ def test_area_per_class(spec: MergeSpec) -> None:
 def test_mosaic_and_clip(spec: MergeSpec, tmp_path: Path) -> None:
     out = merge_rasters(spec)
     assert out.paths == {
-        name: f"jobs/job-1/{name}.tif" for name in ("severity", "radar", "best", "source")
+        name: f"jobs/job-1/{name}.tif"
+        for name in ("severity", "radar", "best", "source", "before", "after")
     }
     with rasterio.open(tmp_path / out.paths["best"]) as file:
         classes = file.read(1)
@@ -86,8 +97,22 @@ def test_mosaic_and_clip(spec: MergeSpec, tmp_path: Path) -> None:
     np.testing.assert_array_equal(classes, expected)
 
 
+def test_photos_show_the_surroundings_too(spec: MergeSpec, tmp_path: Path) -> None:
+    out = merge_rasters(spec)
+    with rasterio.open(tmp_path / out.paths["after"]) as file:
+        photo = file.read()
+    assert photo.shape == (3, 512, 512)
+    assert photo[:, 0, 0].tolist() == [80, 81, 82]  # outside the polygon
+    assert not photo[:, 256:, 256:].any()  # tile D has no result
+
+
+def test_a_result_from_before_there_were_photos(spec: MergeSpec) -> None:
+    old = replace(spec, tiles=(replace(spec.tiles[0], before=None, after=None), *spec.tiles[1:]))
+    assert set(merge_rasters(old).paths) == {"severity", "radar", "best", "source"}
+
+
 def test_a_layer_of_an_unused_sensor_is_left_out(spec: MergeSpec) -> None:
     out = merge_rasters(
         MergeSpec(spec.job_id, spec.epsg, spec.area_wkb, spec.tiles, ("s1",), spec.storage)
     )
-    assert "severity" not in out.paths
+    assert set(out.paths) == {"radar", "best", "source"}

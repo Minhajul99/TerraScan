@@ -32,6 +32,8 @@ class TileFiles:
     radar: str | None
     best: str
     source: str
+    before: str | None = None
+    after: str | None = None
 
 
 @dataclass(frozen=True)
@@ -51,17 +53,26 @@ class MergeOutput:
     polygons: list[tuple[int, bytes]] = field(default_factory=list)  # burned classes, lon/lat
 
 
-def _layers(sensors: tuple[str, ...]) -> Iterator[Layer]:
-    if "s2" in sensors:
+PHOTOS: tuple[Layer, ...] = ("before", "after")
+
+
+def _layers(spec: MergeSpec) -> Iterator[Layer]:
+    if "s2" in spec.sensors:
         yield "severity"
-    if "s1" in sensors:
+    if "s1" in spec.sensors:
         yield "radar"
     yield "best"
     yield "source"
+    if "s2" in spec.sensors:
+        # Results from before there were photos do not have them.
+        yield from (p for p in PHOTOS if all(getattr(t, p) is not None for t in spec.tiles))
 
 
 def merge_rasters(spec: MergeSpec) -> MergeOutput:
-    """Write jobs/{id}/{layer}.tif, clipped to the area. A missing tile stays empty."""
+    """Write jobs/{id}/{layer}.tif. A missing tile stays empty.
+
+    Classes are clipped to the area. Photos are not: the surroundings help to compare them.
+    """
     storage = Storage(Path(spec.storage))
     area = shapely.from_wkb(spec.area_wkb)
     tiles = {TileId.parse(t.tile_id): t for t in spec.tiles}
@@ -86,7 +97,7 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
     counts = np.zeros((2, max(CLASSES) + 1), np.int64)
     paths: dict[Layer, str] = {}
     polygons: list[tuple[int, bytes]] = []
-    for layer in _layers(spec.sensors):
+    for layer in _layers(spec):
         paths[layer] = job_path(spec.job_id, layer)
         final = storage.temporary(paths[layer])
         files = {tile: getattr(t, layer) for tile, t in tiles.items()}
@@ -95,11 +106,12 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
         try:
             # Opening a file on network storage is mostly waiting, so read several at once.
             with MemoryFile() as memory, ThreadPoolExecutor(READERS) as pool:
-                with memory.open(**profile) as out:
+                bands = 3 if layer in PHOTOS else 2
+                with memory.open(**profile | {"count": bands}) as out:
                     for tile, raw in zip(
                         files, pool.map(storage.read_raster, files.values()), strict=True
                     ):
-                        data = _clipped(raw, tile, area)
+                        data = raw if layer in PHOTOS else _clipped(raw, tile, area)
                         minx, _, _, maxy = tile_bounds(tile)
                         column = round((minx - left) / PIXEL_SIZE_M)
                         row = round((top - maxy) / PIXEL_SIZE_M)
