@@ -1,5 +1,5 @@
 # CI: the same checks as your laptop, run by GitHub on every push and PR.
-# Three jobs run in parallel: lint, test, audit.
+# Four jobs run in parallel: lint, test, frontend, audit.
 
 name: CI
 
@@ -24,6 +24,7 @@ concurrency:
 # Shared by every job.
 env:
   PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
@@ -119,6 +120,36 @@ jobs:
         run: pytest --cov --cov-report=term-missing
 
   # ===========================================================================
+  # frontend: lint, tests, a build and the layout of the web app.
+  # ===========================================================================
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Exactly the lock file. frontend/.npmrc turns install scripts off.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build        # also checks the types
+      # The layout at eight screen sizes, with made-up answers. Chrome is part of the runner.
+      - run: npx playwright test responsive
+        env:
+          E2E_BROWSER: chrome
+
+  # ===========================================================================
   # audit: known vulnerabilities in the pinned packages (spec §15.8, T-9.6).
   # ===========================================================================
   audit:
@@ -140,3 +171,20 @@ jobs:
 
       - name: Audit lock files
         run: pip-audit --no-deps --disable-pip -r requirements-lock.txt -r requirements-dev-lock.txt
+
+      # The databases know torch by its plain version, not as the CPU build.
+      - name: Audit the lock file of the explain image
+        run: |
+          sed 's/+cpu$//' requirements-explain-lock.txt > "$RUNNER_TEMP/explain.txt"
+          # The reason and the expiry date are in docs/security/waivers.md.
+          pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/explain.txt" \
+            --ignore-vuln CVE-2026-137940
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Reads the lock file, nothing is installed. Fails on high and critical (spec §15.8).
+      - name: Audit frontend packages
+        run: npm audit --audit-level=high
+        working-directory: frontend
