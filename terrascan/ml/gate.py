@@ -123,8 +123,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         score = regression_miou(args.kind, path, digest)
         # Added by hand from the model card. It stays only while the file is the same.
         old = registry.get(args.kind, {})
-        run = old.get("mlflow_run_id") if old.get("onnx_sha256") == digest else None
-        registry[args.kind] = ({"mlflow_run_id": run} if run else {}) | {
+        by_hand = ("mlflow_run_id", "weights_sha256") if old.get("onnx_sha256") == digest else ()
+        registry[args.kind] = {k: old[k] for k in by_hand if k in old} | {
             "version": VERSIONS[args.kind],
             "onnx_sha256": digest,
             "regression_mIoU": round(score, 4),
