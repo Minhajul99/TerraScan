@@ -8,7 +8,7 @@ import json
 import logging
 import uuid
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Path, Request, Response
@@ -27,11 +27,12 @@ from terrascan.db.models import Result
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["layers"])
 
-LayerName = Literal["best", "severity", "radar", "source"]
+LayerName = Literal["best", "severity", "radar", "source", "before", "after"]
 MIN_ZOOM, MAX_ZOOM = 5, 18
 DATA_ROOT = "file:///data"  # where TiTiler sees the storage folder
 
-_SEVERITY_COLOURS = {1: "#1a9850", 2: "#fee08b", 3: "#fc8d59", 4: "#d73027", 5: "#7b3294"}
+# Also different for people who do not see red and green apart (ADR 0027).
+_SEVERITY_COLOURS = {1: "#5b9aa6", 2: "#f0c33c", 3: "#e9762b", 4: "#9c1c2e", 5: "#5b4bb7"}
 
 
 class LegendEntry(BaseModel):
@@ -46,7 +47,7 @@ class Layer(BaseModel):
     tiles: str  # URL template, needs the same Authorization header
     minzoom: int = MIN_ZOOM
     maxzoom: int = MAX_ZOOM
-    legend: list[LegendEntry]
+    legend: list[LegendEntry]  # empty for a photo
 
 
 class LayersOut(BaseModel):
@@ -80,11 +81,20 @@ _LAYERS: dict[LayerName, tuple[str, list[LegendEntry]]] = {
             LegendEntry(value=2, label="Radar (Sentinel-1)", colour="#f46d43"),
         ],
     ),
+    "before": ("Photo before the fire", []),
+    "after": ("Photo after the fire", []),
 }
-_COLORMAPS = {
-    name: json.dumps({str(entry.value): entry.colour for entry in legend})
-    for name, (_, legend) in _LAYERS.items()
-}
+
+
+def _drawing(legend: list[LegendEntry]) -> dict[str, Any]:
+    """How TiTiler draws a layer: classes with their colours, a photo as it is."""
+    if not legend:
+        return {"bidx": [1, 2, 3], "resampling": "bilinear", "reproject": "bilinear"}
+    colours = json.dumps({str(entry.value): entry.colour for entry in legend})
+    return {"bidx": 1, "colormap": colours, "resampling": "nearest", "reproject": "nearest"}
+
+
+_DRAWING = {name: _drawing(legend) for name, (_, legend) in _LAYERS.items()}
 
 
 def _paths(sessions: Sessions, job_id: uuid.UUID, user: CurrentUser) -> dict[LayerName, str]:
@@ -97,6 +107,8 @@ def _paths(sessions: Sessions, job_id: uuid.UUID, user: CurrentUser) -> dict[Lay
         "severity": result.severity_path,
         "radar": result.radar_path,
         "source": result.source_path,
+        "before": result.before_path,
+        "after": result.after_path,
     }
     return {name: path for name, path in found.items() if path}
 
@@ -153,13 +165,7 @@ async def get_map_tile(
     try:
         answer = await client.get(
             f"/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
-            params={
-                "url": f"{DATA_ROOT}/{paths[layer]}",
-                "bidx": 1,
-                "colormap": _COLORMAPS[layer],
-                "resampling": "nearest",
-                "reproject": "nearest",
-            },
+            params={"url": f"{DATA_ROOT}/{paths[layer]}", **_DRAWING[layer]},
         )
     except httpx.HTTPError as error:
         logger.error("map tile failed: %s", type(error).__name__)
