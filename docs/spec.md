@@ -92,7 +92,7 @@ A job has a **pre window** and a **post window**, each given as `[start, end]` d
 **Season rule:**
 
 - Seasons by month: Winter (Nov–Apr), Spring (May), Summer (Jun–Sep), Autumn (Oct).
-- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the post window's dates in the previous year** (or the latest year that is before the fire), which the proposal calls for. A window's season is the season of its middle day (ADR 0017).
+- If the pre and post windows are in different seasons, the API returns `season_mismatch: true`. The UI then offers to move the pre window to **the post window's dates in the previous year** (or the latest year that is before the fire), which the proposal calls for. A window's season is the season of its middle day (ADR 0017). The API applies the same rule to windows that the user changed (`/windows/suggest` with `pre` and `post`).
 - If either window is in Winter, an extra warning says that snow and frozen ground make results unreliable.
 
 **Fallback:** if a pre window tile has on average < 1 clear Sentinel-2 observation per pixel, the worker retries with the same dates in the previous year. It records `pre_fallback=true` on the tile.
@@ -238,7 +238,8 @@ A source band records which sensor each pixel came from.
 
 ### 7.7 Explainability
 
-- Grad-CAM on the last decoder block, per tile and class, using the PyTorch model. It runs on demand in a separate `explain` worker that includes CPU PyTorch.
+- Grad-CAM on the last decoder block, per tile and class, using the PyTorch model. It runs on demand in a separate `explain` service that includes CPU PyTorch.
+- The API calls the service after the ownership check, with paths from our own records. The weights are checked against `model_versions.weights_sha256` before they are loaded (ADR 0027).
 
 ### 7.8 Fusion (stretch)
 
@@ -366,17 +367,17 @@ RETURNING *;
 | Cache | Key | Content |
 |-------|-----|---------|
 | `composites` | (tile_id, sensor, window_start, window_end, orbit, pipeline_version) | S2: 10 bands + obs count + smoke mask. S1: 2 dB bands (VV, VH). |
-| `tile_results` | (tile_id, pre window, post window, sensors, sev_model_version, sar_model_version, pipeline_version) | Severity, radar and best-available class COGs, plus max probability |
+| `tile_results` | (tile_id, pre window, post window, sensors, sev_model_version, sar_model_version, pipeline_version) | Severity, radar and best-available class COGs, plus max probability. True-colour COGs from before and after the fire (ADR 0027). |
 
 - The composite cache lets jobs that share a pre window reuse it.
 - `orbit` is the Sentinel-1 relative orbit, which depends on both windows of a job (§5.3). It is empty for Sentinel-2, and for Sentinel-1 when passes from all orbits were used (ADR 0022). The worker chooses the orbit before it looks in the composite cache.
-- At job creation, tiles with a matching `tile_results` row are marked `done`, if that row was computed at least 5 days after the post window ended (ADR 0023).
+- At job creation, tiles with a matching `tile_results` row are marked `done`, if that row was computed at least 5 days after the post window ended (ADR 0023). An optical row must have its photos too (ADR 0027).
 - `pipeline_version` is a constant in `terrascan/pipeline/version.py`. Bump it whenever composite or preprocessing output changes.
 - **Freshness caveat:** a post window that ends today can gain new scenes later. Composites are therefore cached only if `window_end <= today − 5 days`. Otherwise they are recomputed.
 
 ### 10.5 Merge
 
-1. Mosaic the per-tile layers, clipped to the polygon: severity, radar, best-available and source.
+1. Mosaic the per-tile layers, clipped to the polygon: severity, radar, best-available and source. The photos from before and after the fire are not clipped (ADR 0027).
 2. Mark pixels with max probability < 0.5 as **uncertain**. They are counted separately and excluded from the class totals.
 3. `severity_stats(job_id, class, area_km2, uncertain_km2)`. Area = pixel count × 100 m² / 1e6.
 4. Record `s1_newest` and `s2_newest`.
@@ -387,9 +388,9 @@ RETURNING *;
 ```
 composites/{tile_id}/s2/{start}_{end}/{pipeline_version}/composite.tif
 composites/{tile_id}/s1/{start}_{end}/{orbit|mixed}/{pipeline_version}/composite.tif
-tiles/{tile_id}/{cache_hash}/{severity|radar|best|source}.tif
-jobs/{job_id}/{severity|radar|best|source}.tif
-models/{model_version}/model.onnx | normalization.json | card.md | sha256.txt
+tiles/{tile_id}/{cache_hash}/{severity|radar|best|source|before|after}.tif
+jobs/{job_id}/{severity|radar|best|source|before|after}.tif
+models/{model_version}/model.onnx | weights.pt | normalization.json | card.md | sha256.txt
 ```
 
 All rasters are COGs (DEFLATE, 512 px internal tiles, with overviews).
@@ -411,14 +412,14 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error, stats (recovery sums, ADR 0024) |
 | `composites` | id, cache key (§10.4), path, obs_count_mean, mixed_geometry, newest (ADR 0022) |
 | `tile_results` | id, cache key (§10.4), paths, pre_fallback, mixed_geometry, s1_newest, s2_newest, computed_at (ADR 0022, ADR 0023) |
-| `results` | job_id, severity_path, radar_path, best_path, source_path, exposure, osm_date, msft_date (ADR 0024) |
+| `results` | job_id, severity_path, radar_path, best_path, source_path, before_path, after_path, exposure, osm_date, msft_date (ADR 0024, ADR 0027) |
 | `severity_stats` | job_id, class, area_km2, uncertain_km2 |
 | `severity_polygons` | job_id, class, geom |
 | `assets_buildings` | id, source (osm/msft), source_id, source_date, geom |
 | `assets_roads` | id, osm_id, highway, source_date, geom |
 | `affected_assets` | job_id, asset_type, asset_id, class, source, length_km (roads), geom |
 | `recovery` | job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction |
-| `model_versions` | id (the version name), kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, active |
+| `model_versions` | id (the version name), kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, weights_sha256, active |
 
 Migrations use Alembic.
 
@@ -431,9 +432,10 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/health`, `/ready` | Liveness and DB check |
-| GET | `/fires?bbox=&year=` | Known fires to pick from |
+| GET | `/fires?bbox=&year=` | Known fires to pick from, with rough outlines for the map view (ADR 0026) |
+| GET | `/fires/{id}` | One fire, with an outline that a job accepts |
 | POST | `/areas`, GET `/areas` | Save and list areas |
-| POST | `/windows/suggest` | Default windows and season info for an area and fire start date |
+| POST | `/windows/suggest` | Default windows and season info for an area and fire start date. Checks the user's own windows instead when they are given. |
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
 | GET | `/jobs/{id}` | Status, task counts, timings, newest image dates |
 | GET | `/jobs/{id}/events` | SSE progress |
@@ -441,9 +443,9 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | GET | `/jobs/{id}/assets` | Likely affected buildings and roads (counts, km, GeoJSON) |
 | POST | `/jobs/{id}/recovery` | Start a recovery job for this fire |
 | GET | `/jobs/{id}/recovery` | Recovery time series |
-| GET | `/jobs/{id}/layers` | Layer list and tile URL templates |
+| GET | `/jobs/{id}/layers` | Layer list with legends and tile URL templates: best available, severity, radar, source, and the photos before and after |
 | GET | `/jobs/{id}/layers/{layer}/tiles/{z}/{x}/{y}` | Map tiles. Ownership is checked, then the request is proxied to the internal TiTiler. |
-| POST | `/jobs/{id}/explain` | Grad-CAM for `{tile_id, class_id}` |
+| POST | `/jobs/{id}/explain` | Grad-CAM for `{tile_id, class_id}`, as a PNG data URL with its corners |
 
 **Changes from the proposal:**
 
@@ -456,6 +458,7 @@ Every owned resource returns 404 to a non-owner.
 
 - Per user: 10 jobs in 24 hours, 2 running at once, 60 requests/min. Map tiles have their own limit of 1,200/min (ADR 0023).
 - Global: 100 jobs in 24 hours. Over the limit returns 429 `daily_limit`.
+- The database stops an API query after 10 seconds. The answer is 503 `too_slow` (ADR 0026).
 
 ## 13. Non-functional requirements
 
@@ -507,7 +510,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - SSE uses a fetch-based client with the `Authorization` header. Tokens never go in URLs.
 - Rate and daily limits are enforced before any compute.
 - Errors never include stack traces, SQL or paths.
-- Static Web App headers: CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`.
+- Static Web App headers: CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`. They are in `frontend/staticwebapp.config.json`.
 
 ### 15.4 TiTiler and storage
 
@@ -552,7 +555,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 ### 15.9 Not exposed
 
-- MLflow, TiTiler, the database and the explain worker have no public ingress.
+- MLflow, TiTiler, the database and the explain service have no public ingress. TiTiler and the explain service have no sign-in, so only the API may reach them.
 - OpenAPI `/docs` is public only in local env.
 
 ### 15.10 Acceptance
