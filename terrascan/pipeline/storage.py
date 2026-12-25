@@ -20,7 +20,7 @@ from rasterio.windows import from_bounds
 from terrascan.grid.tiling import TileId
 from terrascan.pipeline.windows import Window
 
-Layer = Literal["severity", "radar", "best", "source"]
+Layer = Literal["severity", "radar", "best", "source", "before", "after"]
 _PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
 
 COG_OPTIONS: dict[str, Any] = {
@@ -49,6 +49,10 @@ def job_path(job_id: str, layer: Layer) -> str:
 
 def model_path(version: str) -> str:
     return f"models/{version}/model.onnx"
+
+
+def weights_path(version: str) -> str:
+    return f"models/{version}/weights.pt"
 
 
 @dataclass(frozen=True)
