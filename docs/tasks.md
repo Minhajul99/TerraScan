@@ -130,25 +130,25 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M7 Frontend
 
-- [ ] **T-7.1** Vite + React + TypeScript (strict) + MapLibre GL. ESLint, Jest. Add `npm` to `.github/dependabot.yml`.
-- [ ] **T-7.2** Fire picker (from `/fires`) and polygon draw with area and region checks.
-- [ ] **T-7.3** Window picker with suggestions, season warning and previous-year shift.
-- [ ] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
-- [ ] **T-7.5** Layers: before/after true colour, severity, radar, best-available, source. Swipe slider. Newest image dates.
-  The before and after layers are not in `results` yet (ADR 0023).
-- [ ] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer. Show Low ("possibly affected") apart, and the dates of the building data next to the counts (`docs/reviews/kingston.md`). Extend the wording test (T-6.8) to the UI strings.
-- [ ] **T-7.7** Recovery chart (per class, with the control line).
-- [ ] **T-7.8** Grad-CAM overlay (explain worker, `POST /jobs/{id}/explain`).
-- [ ] **T-7.9** Credits and privacy page: all data licences (ODbL for OSM and Microsoft).
-- [ ] **T-7.10** Security headers in `staticwebapp.config.json`.
-- [ ] **T-7.11** Playwright test of the main flow against Compose.
+- [x] **T-7.1** Vite + React + TypeScript (strict) + MapLibre GL. ESLint, Jest. Add `npm` to `.github/dependabot.yml`.
+- [x] **T-7.2** Fire picker (from `/fires`) and polygon draw with area and region checks.
+- [x] **T-7.3** Window picker with suggestions, season warning and previous-year shift.
+- [x] **T-7.4** Progress: fetch-based SSE with the header token, polling fallback, tile overlay.
+- [x] **T-7.5** Layers: before/after true colour, severity, radar, best-available, source. Swipe slider. Newest image dates.
+- [x] **T-7.6** Severity stats chart and likely-affected assets table and map, with the disclaimer. Show Low ("possibly affected") apart, and the dates of the building data next to the counts (`docs/reviews/kingston.md`). Extend the wording test (T-6.8) to the UI strings.
+- [x] **T-7.7** Recovery chart (per class, with the control line).
+- [x] **T-7.8** Grad-CAM overlay (explain worker, `POST /jobs/{id}/explain`).
+- [x] **T-7.9** Credits and privacy page: all data licences (ODbL for OSM and Microsoft). Say that map tiles come from Natural Resources Canada, which sees the visitor's IP address (ADR 0025).
+- [x] **T-7.10** Security headers in `staticwebapp.config.json`.
+- [x] **T-7.11** Playwright test of the main flow against Compose.
+- [x] **T-7.12** Choice of background: plain, street or satellite (ADR 0028).
 
 ## M8 Cloud
 
 - [ ] **T-8.1** Terraform: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Remote state in a private, versioned Blob.
 - [ ] **T-8.2** Images built in CI and pushed to GHCR. (`docker` is already in `.github/dependabot.yml`.)
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), titiler (internal), explain (internal).
-- [ ] **T-8.4** Entra External ID setup and JWT config.
+- [ ] **T-8.4** Entra External ID setup and JWT config. In the web app: give the token to `src/api/token.ts`, and add the sign-in address to the content security policy (ADR 0027).
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
 - [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
 - [ ] **T-8.7** Network: no public DB, TLS enforced, internal-only ingress for TiTiler, MLflow and explain. OpenAPI docs off.
