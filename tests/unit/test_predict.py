@@ -9,7 +9,7 @@ import pytest
 
 from terrascan.grid.tiling import TileId
 from terrascan.pipeline.s1 import S1Stack
-from terrascan.pipeline.s2 import BANDS, S2Stack
+from terrascan.pipeline.s2 import BANDS, S2Composite, S2Stack
 from terrascan.pipeline.source import S1Pass
 from terrascan.pipeline.storage import Storage
 from terrascan.pipeline.windows import Window
@@ -21,6 +21,7 @@ from terrascan.worker.tile import (
     best_available,
     process_tile,
     result_hash,
+    true_colour,
 )
 
 TILE = "32622-0133-2071"
@@ -36,6 +37,18 @@ def test_best_available_layer() -> None:
     best, source = best_available(severity, radar)
     assert best.tolist() == [[3, 5, 1, 0]]
     assert source.tolist() == [[1, 2, 2, 0]]
+
+
+def test_true_colour_is_the_same_scale_for_every_image() -> None:
+    bands = {b: np.array([[0, 500, 3000, 9000, 700]], np.uint16) for b in BANDS}
+    bands["B02"] = np.array([[0, 250, 3000, 9000, 700]], np.uint16)
+    views = np.array([[1, 1, 1, 1, 0]], np.uint16)
+    view = S2Composite(bands, views, np.zeros((1, 5), np.bool_), None)
+    red, green, blue = true_colour(view)[:, 0]
+    assert red.tolist() == green.tolist()
+    assert (red[0], red[3], red[4]) == (1, 255, 0)  # black, white, and no image at all
+    assert red[0] < red[1] < red[2] <= red[3]
+    assert blue[1] < red[1]
 
 
 class FakeSource:
@@ -136,6 +149,16 @@ def test_layers_of_one_tile(run: Any, tmp_path: Path) -> None:
     assert (out.s1_newest, out.s2_newest) == (POST.end, POST.end)
     assert not out.pre_fallback
     assert not out.mixed_geometry
+
+
+def test_photos_of_one_tile(run: Any, tmp_path: Path) -> None:
+    out = run(FakeSource())
+    read = Storage(tmp_path).read_raster
+    before, after = read(out.before_path), read(out.after_path)
+    assert before.shape == after.shape == (3, 256, 256)
+    assert before.min() > 0  # water and smoke stay in a photo
+    assert (after[2, :, :68] > before[2, :, :68]).all()  # the smoke is blue
+    assert run(FakeSource(), sensors=("s1",), sev=None).before_path is None
 
 
 def test_composites_are_reused(run: Any) -> None:

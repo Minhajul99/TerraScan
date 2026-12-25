@@ -86,6 +86,8 @@ class TileOutput:
     radar_path: str | None
     best_path: str
     source_path: str
+    before_path: str | None  # true-colour photos, empty without the optical sensor
+    after_path: str | None
     pre_fallback: bool
     mixed_geometry: bool
     s1_newest: date | None
@@ -118,9 +120,30 @@ def best_available(
     return best, source
 
 
+WHITE = 0.3  # reflectance shown as white. Burned and living boreal forest are far darker.
+GAMMA = 1.6  # makes the dark tones brighter
+
+
+def true_colour(view: s2.S2Composite) -> NDArray[np.uint8]:
+    """Red, green and blue as a picture, 0 where there is no image.
+
+    The scale is fixed, so the photos before and after a fire can be compared.
+    """
+    values = np.stack([view.reflectance(b) for b in ("B04", "B03", "B02")])
+    shown = 1 + 254 * np.clip(values / WHITE, 0, 1) ** (1 / GAMMA)
+    return np.asarray(np.nan_to_num(np.rint(shown), nan=0), np.uint8)
+
+
 def load_model(storage: Storage, ref: ModelRef, threads: int) -> OnnxModel:
     """The model from storage, only if its sha256 is the registered one."""
     return OnnxModel(storage.resolve(model_path(ref.version)), ref.sha256, threads)
+
+
+def read_optical(storage: Storage, path: str) -> s2.S2Composite:
+    """A stored composite: the bands in s2.BANDS order, the view count and the smoke mask."""
+    data = storage.read_raster(path)
+    bands = dict(zip(s2.BANDS, data, strict=False))
+    return s2.S2Composite(bands, data[-2], data[-1].astype(np.bool_), None)
 
 
 class CompositeSpec(Protocol):
@@ -165,9 +188,7 @@ class Composites:
         """Bands in s2.BANDS order, then the view count, then the smoke mask."""
         entry = self._find("s2", window, None)
         if entry is not None:
-            data = self.storage.read_raster(entry.path)
-            bands = dict(zip(s2.BANDS, data, strict=False))
-            return s2.S2Composite(bands, data[-2], data[-1].astype(np.bool_), None), entry
+            return read_optical(self.storage, entry.path), entry
         view = s2.composite(self.source.load_s2(self.geobox, window.start, window.end))
         entry = CachedComposite(
             sensor="s2",
@@ -246,6 +267,7 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
     radar: Prediction = severity
     pre_fallback = mixed = False
     s1_newest = s2_newest = None
+    photos: dict[Layer, NDArray[np.uint8]] = {}
 
     if "s2" in spec.sensors:
         if spec.sev is None:
@@ -258,6 +280,10 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
                 pre, pre_fallback = other, True
         post, post_entry = composites.optical(spec.post)
         s2_newest = post_entry.newest
+        photos = {
+            "before": true_colour(pre)[:, CORE, CORE],
+            "after": true_colour(post)[:, CORE, CORE],
+        }
 
         def bands(view: s2.S2Composite) -> FloatArray:
             return np.stack([view.reflectance(b) for b in s2.BANDS])
@@ -293,11 +319,17 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
         storage.write_raster(path, np.stack([classes, percent]), core_box, nodata=0)
         return path
 
+    paths: dict[Layer, str] = {name: tile_path(tile, key, name) for name in photos}
+    for name, photo in photos.items():
+        storage.write_raster(paths[name], photo, core_box, nodata=0)
+
     return TileOutput(
         severity_path=write("severity", *severity) if "s2" in spec.sensors else None,
         radar_path=write("radar", *radar) if "s1" in spec.sensors else None,
         best_path=write("best", best, certainty),
         source_path=write("source", used, certainty),
+        before_path=paths.get("before"),
+        after_path=paths.get("after"),
         pre_fallback=pre_fallback,
         mixed_geometry=mixed,
         s1_newest=s1_newest,
