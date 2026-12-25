@@ -22,7 +22,7 @@ from terrascan.api.errors import ApiError
 from terrascan.api.settings import ApiSettings
 from terrascan.api.windows import DateWindow, check_windows, seasons_differ, today_utc
 from terrascan.api.wording import CLASS_LABELS, DISCLAIMER
-from terrascan.db.cache import same_inputs, settled
+from terrascan.db.cache import has_photos, same_inputs, settled
 from terrascan.db.models import Area, Job, JobTile, ModelVersion, SeverityStat, TileResult
 from terrascan.grid.tiling import TileId, tile_bounds, tiles_covering
 from terrascan.logs import job_context
@@ -271,7 +271,7 @@ def start_job(
         cached = set(
             db.scalars(
                 select(TileResult.tile_id).where(
-                    TileResult.tile_id.in_(names), same_inputs(job), settled()
+                    TileResult.tile_id.in_(names), same_inputs(job), settled(), has_photos()
                 )
             )
         )
