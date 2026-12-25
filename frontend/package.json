@@ -1,0 +1,50 @@
+{
+  "name": "terrascan-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "jest",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/national-park": "~5.3",
+    "maplibre-gl": "~6.22",
+    "react": "~19.3",
+    "react-dom": "~19.3",
+    "recharts": "~3.11",
+    "terra-draw": "~1.41",
+    "terra-draw-maplibre-gl-adapter": "~1.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "~10.0",
+    "@jest/environment-jsdom-abstract": "~30.5",
+    "@playwright/test": "~1.66",
+    "@swc/core": "~1.16",
+    "@swc/jest": "^0.2.39",
+    "@testing-library/dom": "~10.4",
+    "@testing-library/jest-dom": "~8.0",
+    "@testing-library/react": "~16.3",
+    "@types/geojson": "^7946.0.16",
+    "@types/jest": "~30.0",
+    "@types/react": "~19.3",
+    "@types/react-dom": "~19.3",
+    "@vitejs/plugin-react": "~6.3",
+    "eslint": "~10.17",
+    "eslint-plugin-react-hooks": "~7.1",
+    "globals": "~17.15",
+    "jest": "~30.5",
+    "jsdom": "~29.1",
+    "typescript": "~6.0",
+    "typescript-eslint": "~8.76",
+    "vite": "~8.4"
+  }
+}
