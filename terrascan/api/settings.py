@@ -36,6 +36,9 @@ class ApiSettings(BaseSettings):
     # The internal tile server. Without it the map layers answer 503.
     titiler_url: str | None = Field(default=None, validation_alias="TERRASCAN_TITILER_URL")
 
+    # The internal Grad-CAM service. Without it explanations answer 503.
+    explain_url: str | None = Field(default=None, validation_alias="TERRASCAN_EXPLAIN_URL")
+
     # Limits (spec §12).
     requests_per_minute: int = Field(default=60, validation_alias="TERRASCAN_REQUESTS_PER_MINUTE")
     map_tiles_per_minute: int = Field(
