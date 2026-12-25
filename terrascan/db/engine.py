@@ -26,8 +26,10 @@ def database_url() -> URL:
     return parse_url(settings.database_url)
 
 
-def create_db_engine(url: URL | None = None) -> Engine:
+def create_db_engine(url: URL | None = None, max_seconds: int | None = None) -> Engine:
+    """max_seconds: the database stops any query that takes longer."""
+    connect_args: dict[str, object] = {"connect_timeout": 10}
+    if max_seconds is not None:
+        connect_args["options"] = f"-c statement_timeout={int(max_seconds)}s"
     # pre_ping replaces connections that died, for example when the database restarted.
-    return create_engine(
-        url or database_url(), connect_args={"connect_timeout": 10}, pool_pre_ping=True
-    )
+    return create_engine(url or database_url(), connect_args=connect_args, pool_pre_ping=True)
