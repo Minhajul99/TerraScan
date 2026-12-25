@@ -1,5 +1,6 @@
 """The routes with a real database and real tokens of a test issuer (spec §12, §15.2)."""
 
+import base64
 import json
 import os
 import re
@@ -12,10 +13,12 @@ from typing import Any
 
 import httpx
 import jwt
+import numpy as np
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from shapely.geometry import Polygon, box
 from sqlalchemy import text
 
 from terrascan.api import events
@@ -85,7 +88,12 @@ def titiler() -> FakeTiTiler:
 
 
 @pytest.fixture
-def make_app(live: Any, titiler: FakeTiTiler) -> Callable[..., FastAPI]:
+def explainer() -> FakeTiTiler:
+    return FakeTiTiler()
+
+
+@pytest.fixture
+def make_app(live: Any, titiler: FakeTiTiler, explainer: FakeTiTiler) -> Callable[..., FastAPI]:
     def make(**limits: int) -> FastAPI:
         settings = ApiSettings.model_validate(
             {
@@ -102,6 +110,9 @@ def make_app(live: Any, titiler: FakeTiTiler) -> Callable[..., FastAPI]:
         app.state.verifier = TokenVerifier(ISSUER, AUDIENCE, OneKey())
         app.state.titiler = httpx.AsyncClient(
             transport=httpx.MockTransport(titiler), base_url="http://titiler"
+        )
+        app.state.explainer = httpx.AsyncClient(
+            transport=httpx.MockTransport(explainer), base_url="http://explain"
         )
         return app
 
@@ -132,9 +143,10 @@ def finish(live: Any, job: str, radar: bool = True) -> None:
         )
         db.execute(
             text(
-                "INSERT INTO results (job_id, severity_path, radar_path, best_path, source_path) "
+                "INSERT INTO results (job_id, severity_path, radar_path, best_path, source_path, "
+                "before_path, after_path) "
                 "VALUES (:job, 'jobs/x/severity.tif', :radar, 'jobs/x/best.tif', "
-                "'jobs/x/source.tif')"
+                "'jobs/x/source.tif', 'jobs/x/before.tif', 'jobs/x/after.tif')"
             ),
             values,
         )
@@ -154,13 +166,15 @@ def store_results(live: Any, tiles: list[str], computed: str = "now()", **change
         "post_start": date(2025, 8, 20),
         "post_end": date(2025, 9, 19),
         "version": PIPELINE_VERSION,
+        "photo": "p",
         "computed": datetime.now(UTC) if computed == "now()" else datetime.fromisoformat(computed),
     } | changes
     query = text(
         "INSERT INTO tile_results (tile_id, pre_start, pre_end, post_start, post_end, sensors, "
         "sev_model_version, sar_model_version, pipeline_version, severity_path, radar_path, "
-        "best_path, source_path, computed_at) VALUES (:tile, :pre_start, :pre_end, :post_start, "
-        ":post_end, ARRAY['s1', 's2'], 'sev-1', 'sar-1', :version, 's', 'r', 'b', 'o', :computed)"
+        "best_path, source_path, before_path, after_path, computed_at) VALUES (:tile, :pre_start, "
+        ":pre_end, :post_start, :post_end, ARRAY['s1', 's2'], 'sev-1', 'sar-1', :version, 's', "
+        "'r', 'b', 'o', :photo, :photo, :computed)"
     )
     with live.admin.begin() as db:
         for tile in tiles:
@@ -196,6 +210,13 @@ def test_only_settled_results_of_the_same_inputs_are_used_again(live: Any, api: 
     assert second.status_code == 202
     done = [t["tile_id"] for t in second.json()["tiles"] if t["status"] == "done"]
     assert done == tiles[:1]
+
+
+def test_results_without_photos_are_made_again(live: Any, api: TestClient) -> None:
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    store_results(live, [t["tile_id"] for t in first["tiles"]], photo=None)
+    second = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    assert second["tiles_done"] == 0
 
 
 def test_a_job_that_is_fully_cached_answers_200(live: Any, api: TestClient) -> None:
@@ -365,7 +386,14 @@ def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> N
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job)
     layers = api.get(f"{API}/jobs/{job}/layers", headers=ALICE).json()
-    assert [layer["name"] for layer in layers["layers"]] == ["best", "severity", "radar", "source"]
+    assert [(layer["name"], len(layer["legend"])) for layer in layers["layers"]] == [
+        ("best", 5),
+        ("severity", 4),
+        ("radar", 2),
+        ("source", 2),
+        ("before", 0),
+        ("after", 0),
+    ]
     assert layers["bounds"] == pytest.approx([-53.2, 47.75, -53.14, 47.79])
     assert layers["disclaimer"] == DISCLAIMER
     url = layers["layers"][0]["tiles"].format(z=10, x=360, y=357)
@@ -376,6 +404,9 @@ def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> N
     assert asked.url.path == "/cog/tiles/WebMercatorQuad/10/360/357.png"
     assert asked.url.params["url"] == "file:///data/jobs/x/best.tif"
     assert "authorization" not in asked.headers
+    api.get(f"{API}/jobs/{job}/layers/after/tiles/10/360/357", headers=ALICE)
+    assert titiler.asked[-1].url.params.get_list("bidx") == ["1", "2", "3"]
+    assert "colormap" not in titiler.asked[-1].url.params
 
 
 def test_nothing_from_the_user_reaches_titiler(
@@ -402,6 +433,69 @@ def test_titiler_problems_are_hidden(live: Any, api: TestClient, titiler: FakeTi
     answer = api.get(url, headers=ALICE)
     assert code(answer) == (503, "no_map")
     assert "/data" not in answer.text
+
+
+# Explanations
+
+
+def keep_images(live: Any, tile: str) -> None:
+    """The composites and the weights that Grad-CAM needs."""
+    with live.admin.begin() as db:
+        for start, end in (("2025-06-19", "2025-08-02"), ("2025-08-20", "2025-09-19")):
+            db.execute(
+                text(
+                    "INSERT INTO composites (tile_id, sensor, window_start, window_end, "
+                    "pipeline_version, path, mixed_geometry) "
+                    "VALUES (:tile, 's2', :start, :end, :version, :path, false)"
+                ),
+                {
+                    "tile": tile,
+                    "start": start,
+                    "end": end,
+                    "version": PIPELINE_VERSION,
+                    "path": f"composites/{tile}/s2/{start}_{end}/{PIPELINE_VERSION}/composite.tif",
+                },
+            )
+        db.execute(text("UPDATE model_versions SET weights_sha256 = repeat('c', 64)"))
+
+
+def test_explain_a_tile(live: Any, api: TestClient, explainer: FakeTiTiler) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    url, tile = f"{API}/jobs/{job['id']}/explain", job["tiles"][0]
+    body = {"tile_id": tile["tile_id"], "class_id": 4}
+    assert code(api.post(url, json=body, headers=ALICE)) == (409, "not_finished")
+    finish(live, job["id"])
+    assert code(api.post(url, json=body, headers=ALICE)) == (409, "images_not_kept")
+    keep_images(live, tile["tile_id"])
+    found = api.post(url, json=body, headers=ALICE).json()
+    assert found["image"] == "data:image/png;base64," + base64.b64encode(PNG).decode()
+    assert (found["label"], found["outline"]) == ("High severity", tile["outline"])
+    assert (found["sev_model_version"], found["disclaimer"]) == ("sev-1", DISCLAIMER)
+    (asked,) = explainer.asked
+    sent = json.loads(asked.content)
+    assert sent["after"].startswith(f"composites/{tile['tile_id']}/s2/2025-08-20_2025-09-19/")
+    assert (sent["model_version"], sent["weights_sha256"]) == ("sev-1", "c" * 64)
+    assert "authorization" not in asked.headers
+
+
+def test_explanations_that_do_not_work(live: Any, api: TestClient, explainer: FakeTiTiler) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, job["id"])
+    url, tile = f"{API}/jobs/{job['id']}/explain", job["tiles"][0]["tile_id"]
+    keep_images(live, tile)
+
+    def ask(**changes: Any) -> httpx.Response:
+        return api.post(url, json={"tile_id": tile, "class_id": 4} | changes, headers=ALICE)
+
+    assert code(ask(tile_id="32622-0001-0001")) == (404, "not_found")
+    assert code(ask(tile_id="../../etc/passwd")) == (404, "not_found")
+    assert ask(class_id=5).status_code == 422  # from radar, there is no severity to explain
+    assert explainer.asked == []
+    explainer.answer = httpx.Response(204)
+    assert code(ask()) == (422, "class_not_there")
+    explainer.answer = httpx.Response(500, json={"detail": "/data/models"})
+    assert code(ask()) == (503, "no_explain")
+    assert "/data" not in ask().text
 
 
 # Fires and areas
@@ -432,6 +526,87 @@ def test_fires_by_place_and_year(live: Any, api: TestClient) -> None:
     assert ids("?year=2023") == ["2"]
     for bad in ("1,2,3", "a,b,c,d", "-53,47,-54,48", "nan,1,2,3", "-54,47,-53,48);--"):
         assert api.get(f"{API}/fires", params={"bbox": bad}, headers=ALICE).status_code == 422
+
+
+def add_fire(live: Any, source_id: str, area_ha: float, shape: str) -> int:
+    with live.admin.begin() as db:
+        found: int = db.scalar(
+            text(
+                "INSERT INTO fires (source, source_id, year, area_ha, dates_disagree, prescribed, "
+                "ecozone, geom) VALUES ('nbac', :source_id, 2025, :area_ha, false, false, '', "
+                "ST_SetSRID(ST_GeomFromText(:shape), 4326)) RETURNING id"
+            ),
+            {"source_id": source_id, "area_ha": area_ha, "shape": shape},
+        )
+    return found
+
+
+def coast(points: int) -> str:
+    """A ring with teeth of 0.02 degrees, so simplifying to 0.0005 keeps every point."""
+    angle = np.linspace(0, 2 * np.pi, points, endpoint=False)
+    radius = np.where(np.arange(points) % 2, 0.08, 0.10)
+    ring = np.column_stack([-53.2 + radius * np.cos(angle), 47.8 + radius * np.sin(angle)])
+    return str(Polygon(ring).wkt)
+
+
+def test_the_fire_list_has_outlines_for_the_size_of_the_view(live: Any, api: TestClient) -> None:
+    add_fire(live, "big", 9000, coast(3000))
+    add_fire(live, "small", 1, box(-53.3, 47.6, -53.299, 47.601).wkt)
+    add_fire(live, "point", 2, "POINT(-53.1 47.7)")
+
+    def get(bbox: str) -> dict[str, Any]:
+        answer = api.get(f"{API}/fires", params={"bbox": bbox}, headers=ALICE)
+        assert answer.status_code == 200
+        return {f["properties"]["source_id"]: f for f in answer.json()["features"]}
+
+    near, far = get("-53.31,47.59,-53,48"), get("-140,41,-52,70")
+    assert len(json.dumps(far["big"])) < len(json.dumps(near["big"])) / 5
+    # A fire that is too small for the view is a point, but it does have an outline.
+    assert far["small"]["geometry"]["type"] == "Point"
+    assert near["small"]["geometry"]["type"] == "Polygon"
+    outlines = {name: fire["properties"]["has_outline"] for name, fire in far.items()}
+    assert outlines == {"big": True, "small": True, "point": False}
+
+
+def test_one_fire_has_an_outline_that_a_job_accepts(live: Any, api: TestClient) -> None:
+    fire = add_fire(live, "detailed", 20000, coast(12000))
+    answer = api.get(f"{API}/fires/{fire}", headers=ALICE)
+    assert answer.status_code == 200
+    geometry = answer.json()["geometry"]
+    body = {"fire_start": "2025-08-03", "geometry": geometry}
+    assert api.post(f"{API}/windows/suggest", json=body, headers=ALICE).status_code == 200
+
+
+def test_a_fire_that_cannot_become_an_area(live: Any, api: TestClient) -> None:
+    huge = add_fire(live, "huge", 50001, coast(100))
+    point = add_fire(live, "point", 2, "POINT(-53.1 47.7)")
+    assert code(api.get(f"{API}/fires/{huge}", headers=ALICE)) == (422, "too_large")
+    assert code(api.get(f"{API}/fires/{point}", headers=ALICE)) == (422, "no_outline")
+    assert code(api.get(f"{API}/fires/999999", headers=ALICE)) == (404, "not_found")
+    assert code(api.get(f"{API}/fires/99999999999999999999", headers=ALICE)) == (404, "not_found")
+    assert api.get(f"{API}/fires/{huge}").status_code == 401
+
+
+def test_the_suggestion_can_check_the_users_own_windows(api: TestClient) -> None:
+    def ask(**more: Any) -> httpx.Response:
+        body = {"fire_start": "2025-08-03", "fire_end": "2025-08-25"} | more
+        return api.post(f"{API}/windows/suggest", json=body, headers=ALICE)
+
+    pre, post = JOB["pre"], {"start": "2025-10-01", "end": "2025-10-20"}
+    answer = ask(pre=pre, post=post).json()
+    assert (answer["pre"], answer["post"]) == (pre, post)
+    assert answer["season_mismatch"]
+    assert answer["pre_previous_year"] == {"start": "2024-10-01", "end": "2024-10-20"}
+    assert code(ask(pre=pre, post={"start": "2025-08-01", "end": "2025-08-20"})) == (
+        422,
+        "bad_window",
+    )
+    assert code(ask(pre=pre)) == (422, "invalid_request")  # both or neither
+
+
+def test_a_slow_query_is_stopped(api: TestClient) -> None:
+    with api.app.state.engine.connect() as db:  # type: ignore[attr-defined]
+        assert db.scalar(text("SHOW statement_timeout")) == "10s"
 
 
 def test_saved_areas_can_start_jobs(api: TestClient) -> None:
@@ -585,10 +760,16 @@ def foreign(live: Any, api: TestClient) -> dict[str, str]:
     area = api.post(f"{API}/areas", json={"name": "Mine", "geometry": AREA}, headers=ALICE).json()
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     finish(live, job["id"])
+    keep_images(live, job["tiles"][0]["tile_id"])
+    BODIES[f"{API}/jobs/{{job_id}}/explain"]["tile_id"] = job["tiles"][0]["tile_id"]
     return {"job_id": job["id"], "area_id": area["id"]}
 
 
-FILL = {"layer": "best", "z": "1", "x": "0", "y": "0"}
+# For routes that need a body. Every job has the same tiles.
+BODIES: dict[str, dict[str, Any]] = {f"{API}/jobs/{{job_id}}/explain": {"class_id": 4}}
+FILL = {"layer": "best", "z": "1", "x": "0", "y": "0", "fire_id": "1"}
+# The same for every signed-in user, so there is no owner to check. Never add a user's data.
+SHARED = {f"{API}/fires/{{fire_id}}"}
 
 
 def owned_routes(app: FastAPI) -> list[tuple[str, str]]:
@@ -597,7 +778,7 @@ def owned_routes(app: FastAPI) -> list[tuple[str, str]]:
         (method, path)
         for path, item in app.openapi()["paths"].items()
         for method in item
-        if re.search(r"\{\w*_id\}", path)
+        if re.search(r"\{\w*_id\}", path) and path not in SHARED
     ]
 
 
@@ -611,11 +792,12 @@ def test_every_owned_route_hides_what_belongs_to_others(
     for method, path in routes:
         real = path.format(**foreign, **FILL)
         missing = path.format(**dict.fromkeys(foreign, str(uuid.uuid4())), **FILL)
-        with api.stream(method, real, headers=ALICE) as mine:
+        body = BODIES.get(path)
+        with api.stream(method, real, headers=ALICE, json=body) as mine:
             assert mine.status_code < 300, f"{method} {path} does not work for the owner"
         asked = len(titiler.asked)
-        theirs = api.request(method, real, headers=BOB)
-        nothing = api.request(method, missing, headers=BOB)
+        theirs = api.request(method, real, headers=BOB, json=body)
+        nothing = api.request(method, missing, headers=BOB, json=body)
         assert theirs.status_code == 404, f"{method} {path} shows data of another user"
         assert theirs.json() == nothing.json(), f"{method} {path} shows that the id exists"
         assert len(titiler.asked) == asked
