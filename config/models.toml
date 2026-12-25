@@ -5,6 +5,7 @@ mlflow_run_id = "120f6f0998b5448caa2fb57a6df1230e"
 onnx_sha256 = "8f7d1babb4dd2c35e17726eb9de70d4e7910124a18a9b2ab5057d1bde6fe376b"
 regression_mIoU = 0.5886
 version = "sev-r34-1.0.0"
+weights_sha256 = "c802d0076e32ec002a8ee96d9a025830f2d4f54278aff972bd30c9a3e6da9adb"
 
 [radar]
 mlflow_run_id = "c1db29b20e9e4f4c80d305c0e6843872"
