@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import ColumnElement, and_, cast
+from sqlalchemy import ColumnElement, and_, cast, or_
 from sqlalchemy import Date as SqlDate
 
 from terrascan.db.models import Job, TileResult
@@ -24,6 +24,11 @@ def same_inputs(job: type[Job] | Job = Job) -> ColumnElement[bool]:
         TileResult.sar_model_version.is_not_distinct_from(job.sar_model_version),
         TileResult.pipeline_version == job.pipeline_version,
     )
+
+
+def has_photos() -> ColumnElement[bool]:
+    """An optical result has its photos. Those from before ADR 0027 do not, and are redone."""
+    return or_(TileResult.severity_path.is_(None), TileResult.before_path.is_not(None))
 
 
 def settled() -> ColumnElement[bool]:
