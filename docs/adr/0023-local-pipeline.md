@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-24
 - Spec: §5 (composites), §7.5 (best available), §10.3 to §10.6 (queue, caches, merge, files), §12 (limits), §14 (observability)
-- Builds on: [ADR 0002](0002-postgres-queue-and-cache.md), [ADR 0009](0009-sse-progress.md), [ADR 0022](0022-schema-and-database-roles.md)
+- Builds on: [ADR 0002](0002-postgres-queue-and-cache.md), [ADR 0009](0009-sse-for-job-status.md), [ADR 0022](0022-schema-and-database-roles.md)
 
 ## Context
 
