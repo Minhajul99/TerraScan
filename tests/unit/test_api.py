@@ -5,7 +5,9 @@ from collections.abc import Iterator
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from psycopg.errors import QueryCanceled
 from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError
 
 from terrascan.api.errors import ApiError
 from terrascan.api.main import create_app
@@ -110,6 +112,17 @@ def test_unexpected_error_gives_nothing_away(app: FastAPI, client: TestClient) -
     assert response.json() == {
         "error": {"code": "internal_error", "message": "Something went wrong.", "details": {}}
     }
+
+
+def test_a_stopped_query_asks_for_a_smaller_question(app: FastAPI, client: TestClient) -> None:
+    @app.get("/api/v1/slow")
+    def slow() -> None:
+        raise OperationalError("SELECT secret", {}, QueryCanceled("statement timeout"))
+
+    response = client.get("/api/v1/slow")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "too_slow"
+    assert "secret" not in response.text
 
 
 def test_openapi_describes_the_routes_and_the_error_shape(client: TestClient) -> None:

@@ -7,7 +7,9 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg.errors import QueryCanceled
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException
 
 
@@ -70,6 +72,15 @@ async def _invalid_request(_: Request, error: RequestValidationError) -> JSONRes
     )
 
 
+async def _database_error(request: Request, error: OperationalError) -> JSONResponse:
+    if not isinstance(error.orig, QueryCanceled):
+        raise error
+    return error_response(
+        503,
+        ErrorDetail(code="too_slow", message="This took too long. Ask for a smaller area."),
+    )
+
+
 async def _unexpected(_: Request, __: Exception) -> JSONResponse:
     # Starlette raises the error again after this response, so the server logs it.
     return error_response(500, ErrorDetail(code="internal_error", message="Something went wrong."))
@@ -79,4 +90,5 @@ def add_error_handlers(app: FastAPI) -> None:
     app.exception_handler(ApiError)(_api_error)
     app.exception_handler(HTTPException)(_http_error)
     app.exception_handler(RequestValidationError)(_invalid_request)
+    app.exception_handler(OperationalError)(_database_error)
     app.exception_handler(Exception)(_unexpected)
