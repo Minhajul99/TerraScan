@@ -2,9 +2,6 @@
 # It only opens PRs. CI runs on each one, and a person reviews and merges it.
 #
 # Security updates are a separate repo setting (Settings > Advanced Security).
-#
-# Not listed yet, because Dependabot reports an error when the files don't exist:
-#   - npm: add with the frontend (T-7.1)
 version: 2
 
 updates:
@@ -26,6 +23,21 @@ updates:
     groups:
       python-minor-patch:
         update-types: [minor, patch]
+
+  # frontend/package.json and its lock file.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Stays on 6 until typescript-eslint supports 7 (ADR 0025).
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   # Actions in .github/workflows. Dependabot keeps the SHA pins and updates the
   # version in the comment.
