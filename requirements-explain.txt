@@ -1,0 +1,11 @@
+# TerraScan explain service (Grad-CAM, spec §7.7): runtime + PyTorch for the CPU.
+# Only the Docker image of that service needs this file. For local use, requirements-ml.txt
+# has everything.
+#
+#   pip install -r requirements-explain.txt
+
+--extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+
+torch~=2.15
+segmentation-models-pytorch~=0.6
