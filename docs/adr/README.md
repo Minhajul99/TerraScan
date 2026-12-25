@@ -34,3 +34,7 @@ Rules:
 | [0022](0022-schema-and-database-roles.md) | Database schema details, roles and the radar composite key | Proposed |
 | [0023](0023-local-pipeline.md) | How jobs, workers and caches behave | Proposed |
 | [0024](0024-exposure-and-recovery.md) | Buildings, roads and recovery in detail | Proposed |
+| [0025](0025-frontend-tools-and-basemap.md) | Frontend tools and basemap | Proposed |
+| [0026](0026-fire-list-and-outlines.md) | Fire list, outlines and drawing | Proposed |
+| [0027](0027-results-in-the-web-app.md) | Results in the web app: photos, explanations and colours | Proposed |
+| [0028](0028-map-backgrounds.md) | Plain, street and satellite backgrounds | Proposed |
