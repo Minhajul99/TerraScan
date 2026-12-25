@@ -124,6 +124,9 @@ class ModelVersion(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('sev', 'sar')", name="ck_model_versions_kind"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="ck_model_versions_sha256"),
+        CheckConstraint(
+            "weights_sha256 ~ '^[0-9a-f]{64}$'", name="ck_model_versions_weights_sha256"
+        ),
         Index("uq_model_versions_active", "kind", unique=True, postgresql_where=text("active")),
     )
 
@@ -133,7 +136,8 @@ class ModelVersion(Base):
     dvc_data_hash: Mapped[str | None]
     mean_iou: Mapped[float | None]
     per_class_iou: Mapped[dict[str, float] | None]
-    sha256: Mapped[str]
+    sha256: Mapped[str]  # of the ONNX file
+    weights_sha256: Mapped[str | None]  # of the PyTorch weights, for Grad-CAM (spec §7.7)
     active: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
@@ -342,6 +346,8 @@ class TileResult(Base):
     radar_path: Mapped[str | None]
     best_path: Mapped[str]
     source_path: Mapped[str]
+    before_path: Mapped[str | None]  # true colour, only with the optical sensor
+    after_path: Mapped[str | None]
     pre_fallback: Mapped[bool] = mapped_column(server_default=text("false"))
     mixed_geometry: Mapped[bool] = mapped_column(server_default=text("false"))
     s1_newest: Mapped[date | None]
@@ -366,6 +372,8 @@ class Result(Base):
     radar_path: Mapped[str | None]
     best_path: Mapped[str]
     source_path: Mapped[str]
+    before_path: Mapped[str | None]  # true colour, only with the optical sensor
+    after_path: Mapped[str | None]
     exposure: Mapped[str | None]  # empty until the exposure step is over
     osm_date: Mapped[date | None]  # the data that the exposure step used
     msft_date: Mapped[date | None]
