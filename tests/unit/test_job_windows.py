@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 
 from terrascan.api.errors import ApiError
-from terrascan.api.windows import check_windows, suggest
+from terrascan.api.windows import check_windows, review, suggest
 from terrascan.pipeline.windows import Window
 
 START = date(2025, 8, 3)
@@ -81,6 +81,39 @@ def test_different_seasons_offer_the_previous_year() -> None:
     assert found.pre_previous_year == Window(date(2024, 6, 20), date(2024, 7, 20))
     same = suggest(START, date(2025, 8, 25), TODAY)
     assert same.pre_previous_year is None
+
+
+def test_the_users_own_windows_get_the_same_season_rule() -> None:
+    fine = review(START, PRE, POST, TODAY)
+    assert (fine.pre, fine.post) == (PRE, POST)
+    assert (fine.season_mismatch, fine.pre_previous_year, fine.warnings) == (False, None, [])
+
+    late = days(date(2025, 10, 1), 20)
+    autumn = review(START, PRE, late, TODAY)
+    assert autumn.season_mismatch
+    assert autumn.pre_previous_year == Window(date(2024, 10, 1), date(2024, 10, 20))
+    # Taking the offer solves it.
+    assert autumn.pre_previous_year is not None
+    assert not review(START, autumn.pre_previous_year, late, TODAY).season_mismatch
+
+    winter = review(START, PRE, days(date(2025, 11, 5), 10), TODAY)
+    assert winter.warnings == ["winter"]
+
+
+def test_the_users_own_windows_must_follow_the_rules() -> None:
+    with pytest.raises(ApiError) as caught:
+        review(START, PRE, days(date(2025, 8, 20), 61), TODAY)
+    assert caught.value.error.code == "bad_window"
+    assert caught.value.error.details == {"window": "post"}
+
+
+def test_messages_do_not_use_our_own_words() -> None:
+    """The web app shows them. Its fields are called before and after the fire."""
+    for pre, post in ((days(START, 9), POST), (PRE, days(START, 3)), (PRE, days(TODAY, 9))):
+        with pytest.raises(ApiError) as caught:
+            check_windows(START, pre, post, TODAY)
+        assert "pre window" not in caught.value.error.message
+        assert "post window" not in caught.value.error.message
 
 
 def test_the_offered_window_is_always_before_the_fire() -> None:
