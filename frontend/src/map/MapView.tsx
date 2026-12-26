@@ -26,6 +26,7 @@ import { MapPopup } from "./MapPopup";
 import { addMarks, pulse } from "./marks";
 import {
   ASSET_LAYERS,
+  breathe,
   type Picture,
   requestFor,
   showAssets,
@@ -259,6 +260,9 @@ export function MapView(props: MapViewProps) {
   useEffect(() => {
     if (map) showSquares(map, squares);
   }, [map, squares]);
+
+  const working = squares.some(({ status }) => status === "running");
+  useEffect(() => (map && working ? breathe(map) : undefined), [map, working]);
 
   useEffect(() => {
     if (!map) return;

@@ -9,7 +9,7 @@ import type {
 import { authHeaders } from "../api/token";
 import type { AssetShapes, Corners, Explanation, ResultLayer, TileStatus } from "../api/types";
 import { API_URL } from "../apiUrl";
-import { FIREWEED, INK, LICHEN, WHITE } from "./colours";
+import { INK, READY, WHITE, WORKING } from "./colours";
 import { SIGNAL } from "./marks";
 
 /** A layer of a finished job. */
@@ -25,6 +25,10 @@ const HEAT = "heat";
 const LOW = 2; // the class of "possibly affected"
 
 export const SQUARES = "squares";
+const WORKED_ON = "squares-worked-on";
+const BRIGHT = 0.85;
+const DIM = 0.4;
+const BREATH_MS = 1200;
 
 const possible = ["==", ["get", "severity"], LOW] as const;
 const is = (kind: string) => ["==", ["get", "kind"], kind] as const;
@@ -44,10 +48,8 @@ export const resultLayers: LayerSpecification[] = [
       "fill-color": [
         "match",
         ["get", "status"],
-        "done",
-        LICHEN,
-        "running",
-        FIREWEED,
+        ["done", "part"],
+        READY,
         "failed",
         INK,
         WHITE,
@@ -56,15 +58,26 @@ export const resultLayers: LayerSpecification[] = [
         "match",
         ["get", "status"],
         "done",
-        0.75,
-        "running",
-        0.55,
+        0.6,
+        "part",
+        0.25,
         "failed",
         0.55,
         "waiting",
         0.45,
         0, // only the edge, but it still reacts to a click
       ],
+    },
+  },
+  {
+    id: WORKED_ON,
+    type: "fill",
+    source: "squares",
+    filter: ["==", ["get", "status"], "running"],
+    paint: {
+      "fill-color": WORKING,
+      "fill-opacity": BRIGHT,
+      "fill-opacity-transition": { duration: BREATH_MS },
     },
   },
   {
@@ -249,8 +262,8 @@ export function cornersOf(outline: Corners): [Corner, Corner, Corner, Corner] {
 }
 
 export interface Square extends Pick<TileStatus, "tile_id" | "outline"> {
-  /** "plain" shows only the edge. */
-  status: TileStatus["status"] | "plain";
+  /** "part" has some summers but not all, and "plain" shows only the edge. */
+  status: TileStatus["status"] | "part" | "plain";
   selected?: boolean;
 }
 
@@ -263,6 +276,19 @@ export function showSquares(map: MapLibre, squares: Square[]): void {
     }),
   );
   void map.getSource<GeoJSONSource>("squares")?.setData({ type: "FeatureCollection", features });
+}
+
+/** Let the squares that are worked on breathe, until the returned function is called. */
+export function breathe(map: MapLibre): () => void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => undefined;
+  let dim = false;
+  const beat = window.setInterval(() => {
+    dim = !dim;
+    map.setPaintProperty(WORKED_ON, "fill-opacity", dim ? DIM : BRIGHT);
+  }, BREATH_MS);
+  return () => {
+    window.clearInterval(beat);
+  };
 }
 
 export function showAssets(map: MapLibre, assets: AssetShapes | null): void {

@@ -2,7 +2,7 @@ import type { Map as MapLibre } from "maplibre-gl";
 
 import { setTokenSource } from "../api/token";
 import type { Explanation, ResultLayer } from "../api/types";
-import { cornersOf, requestFor, showHeat, showPicture } from "./resultLayers";
+import { breathe, cornersOf, requestFor, showHeat, showPicture } from "./resultLayers";
 
 afterEach(() => {
   setTokenSource(() => null);
@@ -79,4 +79,23 @@ test("lays an explanation on its square the right way up", () => {
     url: "data:image/png;base64,AA",
     coordinates: corners,
   });
+});
+
+test("the squares that are worked on breathe until they are finished", () => {
+  jest.useFakeTimers();
+  const still = (matches: boolean) => {
+    window.matchMedia = jest.fn(() => ({ matches }) as MediaQueryList);
+  };
+  const setPaintProperty = jest.fn();
+  const map = { setPaintProperty } as unknown as MapLibre;
+  still(false);
+  const stop = breathe(map);
+  jest.advanceTimersByTime(2500);
+  expect(setPaintProperty.mock.calls.map((call: unknown[]) => call[2])).toEqual([0.4, 0.85]);
+  stop();
+  still(true);
+  breathe(map);
+  jest.advanceTimersByTime(5000);
+  expect(setPaintProperty).toHaveBeenCalledTimes(2);
+  jest.useRealTimers();
 });
