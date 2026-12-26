@@ -80,6 +80,7 @@ def output(newest: date = POST.end, composites: tuple[CachedComposite, ...] = ()
         source_path="o.tif",
         before_path="p.tif",
         after_path="q.tif",
+        land_path="l.tif",
         pre_fallback=False,
         mixed_geometry=False,
         s1_newest=newest,
@@ -91,10 +92,11 @@ def output(newest: date = POST.end, composites: tuple[CachedComposite, ...] = ()
 
 
 def merged(_: MergeSpec) -> MergeOutput:
-    layers = ("severity", "radar", "best", "source", "before", "after")
+    layers = ("severity", "radar", "best", "source", "before", "after", "forest")
     return MergeOutput(
         {name: f"jobs/x/{name}.tif" for name in layers},  # type: ignore[misc]
         {c: (c * 1.0, 0.5) for c in (1, 2, 3, 4, 5)},
+        land={(10, 4): (3.0, 0.25), (50, 4): (1.0, 0.0)},
     )
 
 
@@ -211,6 +213,12 @@ def test_merge_waits_for_every_tile_and_runs_once(live: Any) -> None:
     ) == [("succeeded", POST.end, date(2025, 9, 1), True)]
     stats = rows(live.admin, "SELECT class, area_km2, uncertain_km2 FROM severity_stats ORDER BY 1")
     assert stats == [(c, float(c), 0.5) for c in (1, 2, 3, 4, 5)]
+    land = rows(
+        live.admin, "SELECT land, class, area_km2, uncertain_km2 FROM land_stats ORDER BY 1"
+    )
+    assert land == [(10, 4, 3.0, 0.25), (50, 4, 1.0, 0.0)]
+    assert rows(live.admin, "SELECT land_path FROM tile_results") == [("l.tif",)] * 2
+    assert rows(live.admin, "SELECT forest_path FROM results") == [("jobs/x/forest.tif",)]
 
 
 def test_a_merge_of_a_dead_worker_is_taken_over_then_given_up(live: Any) -> None:

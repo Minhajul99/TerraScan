@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from terrascan.db.models import (
     Composite,
+    LandStat,
     Recovery,
     Result,
     SeverityPolygon,
@@ -267,6 +268,7 @@ def finish_tile(
         "source_path": output.source_path,
         "before_path": output.before_path,
         "after_path": output.after_path,
+        "land_path": output.land_path,
         "pre_fallback": output.pre_fallback,
         "mixed_geometry": output.mixed_geometry,
         "s1_newest": output.s1_newest,
@@ -364,7 +366,7 @@ _CLAIM_MERGE = text("""
 """)
 _MERGE_TILES = text("""
     SELECT t.tile_id, t.status, r.id AS result, r.severity_path, r.radar_path, r.best_path,
-        r.source_path, r.before_path, r.after_path, r.s1_newest, r.s2_newest
+        r.source_path, r.before_path, r.after_path, r.land_path, r.s1_newest, r.s2_newest
     FROM job_tiles t JOIN jobs j ON j.id = t.job_id
     LEFT JOIN tile_results r ON r.tile_id = t.tile_id
         AND r.pre_start = j.pre_start AND r.pre_end = j.pre_end
@@ -409,6 +411,7 @@ def claim_merge(db: Connection, lease_s: float = LEASE_S) -> MergeTask | None:
                 r.source_path,
                 r.before_path,
                 r.after_path,
+                r.land_path,
             )
             for r in found
         ),
@@ -478,6 +481,21 @@ def store_merge(
             for c, (area, unsure) in output.stats.items()
         ],
     )
+    db.execute(delete(LandStat).where(LandStat.job_id == task.job_id))
+    if output.land:
+        db.execute(
+            insert(LandStat.__table__),  # type: ignore[arg-type]
+            [
+                {
+                    "job_id": task.job_id,
+                    "land": land,
+                    "class": c,
+                    "area_km2": area,
+                    "uncertain_km2": unsure,
+                }
+                for (land, c), (area, unsure) in output.land.items()
+            ],
+        )
     db.execute(delete(SeverityPolygon).where(SeverityPolygon.job_id == task.job_id))
     if output.polygons:
         classes, shapes = zip(*output.polygons, strict=True)
