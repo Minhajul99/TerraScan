@@ -146,6 +146,10 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-7.14** The map in 3D, with real heights (ADR 0030).
 - [x] **T-7.15** Header with the steps, explanations of the technical words, and results that start with the main answers (ADR 0027).
 - [x] **T-7.16** What burned: areas per kind of land, a forest layer, a property card and new marks on the map (ADR 0031).
+- [x] **T-7.17** Faster jobs: neighbouring tiles share their downloads (ADR 0032).
+- [x] **T-7.18** Stop a job, and go on with it later (ADR 0032).
+- [x] **T-7.19** Recovery on the map: its progress, and one map per summer (ADR 0033).
+- [x] **T-7.20** New colours for the progress and the tabs, and a larger title (ADR 0027).
 
 ## M8 Cloud
 
