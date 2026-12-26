@@ -102,14 +102,27 @@ export interface LayerList {
   layers: ResultLayer[];
 }
 
+export interface ClassArea {
+  severity_class: number;
+  label: string;
+  area_km2: number;
+  /** The model was less than 50% sure. Not part of area_km2. */
+  uncertain_km2: number;
+}
+
+export interface LandArea {
+  /** A class of ESA WorldCover. */
+  land: number;
+  label: string;
+  classes: ClassArea[];
+}
+
 export interface Severity {
-  classes: {
-    severity_class: number;
-    label: string;
-    area_km2: number;
-    /** The model was less than 50% sure. Not part of area_km2. */
-    uncertain_km2: number;
-  }[];
+  classes: ClassArea[];
+  /** The most burned kind first. Empty for a result, and missing in an API, from before ADR 0031. */
+  land?: LandArea[];
+  /** The land map is not older than the fire. */
+  land_is_later?: boolean;
 }
 
 export interface AssetProperties {
