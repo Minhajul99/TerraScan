@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 
 import { type Term, TERMS } from "./terms";
 
-const WIDTH = 272; // px, as in the styles
+const WIDTH = 17; // rem, as in the styles
+const ROOM = 10; // rem, enough for the longest text
 const EDGE = 8; // px to the side of the window
-const ROOM = 160; // px, enough for the longest text
 
 interface Props {
   /** What it is about. A screen reader says "About" and this. */
@@ -77,11 +77,13 @@ export function TermTip({ term }: { term: Term }) {
 
 /** Below the button, or above it near the lower edge, and never outside the window. */
 function place({ left, width, top, bottom }: DOMRect) {
-  const middle = left + width / 2 - WIDTH / 2;
-  const right = window.innerWidth - WIDTH - EDGE;
+  // The text of the page is larger on large screens.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const middle = left + width / 2 - (WIDTH * rem) / 2;
+  const right = window.innerWidth - WIDTH * rem - EDGE;
   return {
     left: Math.max(EDGE, Math.min(middle, right)),
-    ...(bottom + ROOM < window.innerHeight
+    ...(bottom + ROOM * rem < window.innerHeight
       ? { top: bottom + EDGE }
       : { bottom: window.innerHeight - top + EDGE }),
   };
