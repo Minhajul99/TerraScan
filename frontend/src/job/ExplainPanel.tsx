@@ -21,6 +21,7 @@ export function ExplainPanel({ tiles, classes, asked, onAsked, sender, onSend }:
   const { data, error, sending } = sender;
   return (
     <>
+      <h3>Why the model chose a class</h3>
       <p>
         See which ground made the model choose a class. Pick a square on the map or here.
       </p>
