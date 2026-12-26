@@ -47,7 +47,7 @@ function complaints(page: Page): string[] {
   return found;
 }
 
-test("from a fire to its burn map, buildings, recovery and explanation", async ({ page }) => {
+test("from a fire to its burn map, buildings, recovery and explanation", async ({ page }, info) => {
   const wrong = complaints(page);
   await page.route(/\/api\/v1\/fires\?/, (route) =>
     route.fulfill({ json: { type: "FeatureCollection", features: [FIRE], truncated: false } }),
@@ -56,11 +56,11 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
 
   await page.goto("/");
   await page.getByRole("button", { name: /Kingston corner/ }).click();
-  await expect(page.getByText(/The area is 2\.\d km²/)).toBeVisible();
+  await expect(page.getByText(/^2\.\d km²$/)).toBeVisible();
   await expect(page.getByLabel("First day").first()).not.toHaveValue("");
   await page.getByRole("button", { name: "Map the burn" }).click();
 
-  await expect(page.getByRole("tab", { name: "Area" })).toBeVisible({ timeout: 8 * 60_000 });
+  await expect(page.getByRole("tab", { name: "Severity" })).toBeVisible({ timeout: 8 * 60_000 });
   expect(page.url()).toMatch(/#job=[0-9a-f-]{36}$/);
   await expect(page.getByText(DISCLAIMER)).toBeVisible();
   await expect(page.getByText(/^About \d+\.\d km² burned\.$/)).toBeVisible();
@@ -74,10 +74,45 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
   await photo;
   await page.getByRole("slider").press("ArrowLeft");
   await expect(page.getByRole("slider")).toHaveValue("49");
+  await page.getByLabel("Compare with the photo before the fire").uncheck();
+
+  // A click tells what the map shows there, on the flat map and in 3D. The area is in the middle.
+  const note = page.locator(".maplibregl-popup");
+  for (const raised of [false, true]) {
+    if (raised) {
+      const heights = page.waitForResponse(/elevation-tiles-prod/);
+      await page.getByRole("button", { name: "3D" }).click();
+      await heights;
+      await page.waitForTimeout(2000); // until it is tilted
+    }
+    await page.locator(".frame > .map").click();
+    await expect(note).toContainText(/Ground.*(severity|Unburned)/);
+    await expect(note).toContainText("Seen by");
+    await note.getByRole("button").click();
+  }
+
+  // The forest alone, from the land map that the worker loaded.
+  const forest = page.getByRole("region", { name: "Forest" });
+  await expect(forest).toContainText(/km² of forest burned/);
+  const trees = page.waitForResponse(
+    (answer) => /\/layers\/forest\/tiles\//.test(answer.url()) && answer.status() === 200,
+  );
+  await forest.getByRole("button", { name: "Only forest on the map" }).click();
+  await trees;
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath("forest.png") });
+  await forest.getByRole("button", { name: "Only forest on the map" }).click();
+
+  const property = page.getByRole("region", { name: "Property" });
+  await expect(property).toContainText(/likely affected|not loaded/);
+  await expect(property).toContainText("Nobody has checked the buildings themselves.");
+  await page.getByRole("button", { name: "3D" }).click(); // flat again
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath("property.png") });
 
   await page.getByRole("tab", { name: "Buildings" }).click();
   await expect(
-    page.getByRole("heading", { name: "Likely affected" }).or(page.getByText(/not loaded/)),
+    page.getByRole("heading", { name: "Likely affected" }).or(page.getByText(/not loaded/)).first(),
   ).toBeVisible();
 
   await page.getByRole("tab", { name: "Recovery" }).click();
@@ -98,7 +133,7 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
   // The same address shows the same map again.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Kingston corner" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Area" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Severity" })).toBeVisible();
 
   await page.getByRole("link", { name: "Credits and privacy" }).click();
   await expect(page.getByRole("heading", { name: "Privacy", exact: true })).toBeVisible();
