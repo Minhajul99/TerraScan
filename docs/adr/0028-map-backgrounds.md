@@ -13,7 +13,7 @@ The map had one background, pale and almost grey. Users want to see roads and ho
 
 The user chooses one of three backgrounds, in every step. Results, outlines and place names stay on top.
 
-- **Plain:** as before, and the first choice, because the severity colours are easiest to read on it.
+- **Plain:** as before. The severity colours are easiest to read on it. It was the first choice until [ADR 0029](0029-drawing-and-map-notes.md).
 - **Street:** the same tiles of Natural Resources Canada in their own colours. No new server.
 - **Satellite 2024:** Sentinel-2 cloudless 2024 of EOX IT Services, without a key. The year is in the name, because later fires are not in the images.
 
