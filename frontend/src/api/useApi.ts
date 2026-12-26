@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { ApiError, type ApiRequest, request } from "./client";
 
+const BUSY_MS = 5000; // the API counts requests over the last minute, so there is room again soon
+
 interface Finished<T> {
   key: string;
   data?: T;
@@ -20,7 +22,8 @@ export interface ApiState<T> {
 
 /**
  * Ask the API whenever the request changes. null asks nothing. With a delay it waits until the
- * request stays the same for that long, for example while the user types a date.
+ * request stays the same for that long, for example while the user types a date. After too many
+ * requests it waits and asks again by itself.
  */
 export function useApi<T>(wanted: ApiRequest | null, delayMs = 0): ApiState<T> {
   const [attempt, setAttempt] = useState(0);
@@ -42,11 +45,12 @@ export function useApi<T>(wanted: ApiRequest | null, delayMs = 0): ApiState<T> {
         (error: unknown) => {
           if (abort.signal.aborted) return;
           if (!(error instanceof ApiError)) throw error;
-          setFinished({ key, error });
+          if (error.code === "rate_limit") timer = setTimeout(ask, BUSY_MS);
+          else setFinished({ key, error });
         },
       );
     };
-    const timer = setTimeout(ask, delayMs);
+    let timer = setTimeout(ask, delayMs);
     return () => {
       clearTimeout(timer);
       abort.abort();
