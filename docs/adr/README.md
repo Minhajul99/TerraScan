@@ -38,3 +38,6 @@ Rules:
 | [0026](0026-fire-list-and-outlines.md) | Fire list, outlines and drawing | Proposed |
 | [0027](0027-results-in-the-web-app.md) | Results in the web app: photos, explanations and colours | Proposed |
 | [0028](0028-map-backgrounds.md) | Plain, street and satellite backgrounds | Proposed |
+| [0029](0029-drawing-and-map-notes.md) | Drawing an area, and what the map tells | Proposed |
+| [0030](0030-three-dimensional-map.md) | The map in 3D | Proposed |
+| [0031](0031-forest-and-property.md) | What burned: forest and property | Proposed |
