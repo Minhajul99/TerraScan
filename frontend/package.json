@@ -20,9 +20,7 @@
     "maplibre-gl": "~6.22",
     "react": "~19.3",
     "react-dom": "~19.3",
-    "recharts": "~3.11",
-    "terra-draw": "~1.41",
-    "terra-draw-maplibre-gl-adapter": "~1.5"
+    "recharts": "~3.11"
   },
   "devDependencies": {
     "@eslint/js": "~10.0",
