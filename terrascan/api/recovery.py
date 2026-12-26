@@ -3,21 +3,29 @@
 import logging
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Request, Response
 from geoalchemy2.shape import to_shape
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from terrascan.api.auth import SignedIn
 from terrascan.api.db import Db
 from terrascan.api.errors import ApiError
-from terrascan.api.jobs import JobOut, check_limits, describe, lock_job_creation, ready_job
+from terrascan.api.jobs import (
+    FINISHED,
+    JobOut,
+    check_limits,
+    describe,
+    lock_job_creation,
+    ready_job,
+)
+from terrascan.api.layers import GREENNESS, LegendEntry
 from terrascan.api.windows import today_utc
 from terrascan.api.wording import CLASS_LABELS, DISCLAIMER
-from terrascan.db.models import Job, JobTile, Recovery
+from terrascan.db.models import Job, JobTile, Recovery, RecoveryMap
 from terrascan.grid.tiling import tiles_near
 from terrascan.logs import job_context
 from terrascan.pipeline.version import PIPELINE_VERSION
@@ -49,11 +57,18 @@ class RecoveryYear(BaseModel):
     valid_fraction: float  # share of the pixels with a clear view
 
 
+class YearMap(BaseModel):
+    year: int
+    tiles: str  # URL template, needs the same Authorization header
+
+
 class RecoveryOut(BaseModel):
     job_id: uuid.UUID  # the recovery job, to follow it
     status: str
     years: list[int]
     series: list[RecoveryYear]  # empty until the job is finished
+    maps: list[YearMap]  # years with enough unburned forest nearby to compare with
+    legend: list[LegendEntry]  # of the maps
     s2_newest: date | None
     sev_model_version: str | None
     sar_model_version: str | None
@@ -90,6 +105,34 @@ def _years_of(db: Session, job: Job) -> list[int]:
     return [year for year in db.scalars(query) if year is not None]
 
 
+def _finished_before(db: Session, parent: Job, years: list[int]) -> dict[tuple[str, int], Any]:
+    """Sums of the tiles that an earlier recovery job of this map finished, such as a stopped one.
+
+    Those from before ADR 0033 have no picture, and are done again.
+    """
+    query = (
+        select(JobTile.tile_id, JobTile.year, JobTile.stats)
+        .join(Job, Job.id == JobTile.job_id)
+        .where(
+            Job.parent_job_id == parent.id,
+            Job.user_id == parent.user_id,
+            Job.pipeline_version == PIPELINE_VERSION,
+            JobTile.status == "done",
+            JobTile.year.in_(years),
+            JobTile.stats.has_key("nbr"),
+        )
+    )
+    return {(tile, year): stats for tile, year, stats in db.execute(query) if year is not None}
+
+
+def _still_good(db: Session, job: Job) -> bool:
+    """The job runs, or it has its maps."""
+    if job.status not in FINISHED:
+        return True
+    with_map = select(func.count()).select_from(JobTile).where(JobTile.job_id == job.id)
+    return not db.scalar(with_map.where(~JobTile.stats.has_key("nbr")))
+
+
 @router.post(
     "/jobs/{job_id}/recovery",
     status_code=202,
@@ -117,11 +160,11 @@ def start_recovery(
                 Job.parent_job_id == parent.id,
                 Job.user_id == user.id,
                 Job.pipeline_version == PIPELINE_VERSION,
-                Job.status.not_in(("failed", "partial")),
+                Job.status.not_in(("failed", "partial", "cancelled")),
             )
         )
         for job in same:
-            if _years_of(db, job) == years:
+            if _years_of(db, job) == years and _still_good(db, job):
                 response.status_code = 200
                 return describe(db, job)
         check_limits(db, user, request.app.state.settings)
@@ -141,18 +184,33 @@ def start_recovery(
         )
         db.add(job)
         db.flush()
-        db.add_all(
-            JobTile(job_id=job.id, tile_id=str(tile), year=year) for year in years for tile in tiles
-        )
+        known = _finished_before(db, parent, years)
+        for year in years:
+            for tile in tiles:
+                stats = known.get((str(tile), year))
+                db.add(
+                    JobTile(
+                        job_id=job.id,
+                        tile_id=str(tile),
+                        year=year,
+                        status="done" if stats else "pending",
+                        stats=stats,
+                    )
+                )
         db.flush()
         db.refresh(job)
         with job_context(job.id):
-            logger.info("recovery job created: %d tiles, %d years", len(tiles), len(years))
+            logger.info(
+                "recovery job created: %d tiles, %d years, %d of them known",
+                len(tiles),
+                len(years),
+                len(known),
+            )
         return describe(db, job)
 
 
 @router.get("/jobs/{job_id}/recovery")
-def get_recovery(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> RecoveryOut:
+def get_recovery(job_id: uuid.UUID, sessions: Db, user: SignedIn, request: Request) -> RecoveryOut:
     """The latest recovery job of a severity job."""
     with sessions() as db:
         parent = ready_job(db, job_id, user)
@@ -169,6 +227,10 @@ def get_recovery(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> RecoveryOut
             .where(Recovery.job_id == job.id)
             .order_by(Recovery.year, Recovery.severity_class)
         ).all()
+        maps = db.scalars(
+            select(RecoveryMap.year).where(RecoveryMap.job_id == job.id).order_by(RecoveryMap.year)
+        ).all()
+        root = request.url.path.removesuffix(f"/{job_id}/recovery")
         return RecoveryOut(
             job_id=job.id,
             status=job.status,
@@ -186,6 +248,11 @@ def get_recovery(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> RecoveryOut
                 )
                 for row in rows
             ],
+            maps=[
+                YearMap(year=year, tiles=f"{root}/{job.id}/recovery/{year}/tiles/{{z}}/{{x}}/{{y}}")
+                for year in maps
+            ],
+            legend=GREENNESS,
             s2_newest=job.s2_newest,
             sev_model_version=job.sev_model_version,
             sar_model_version=job.sar_model_version,
