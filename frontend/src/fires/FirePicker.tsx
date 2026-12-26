@@ -5,7 +5,7 @@ import { MAX_AREA_KM2 } from "../area/size";
 import { StepHeading } from "../StepHeading";
 import { day, fireName, hectares } from "../words";
 
-const FIRST_YEAR = 2017; // the first year with images (spec §2)
+export const FIRST_YEAR = 2017; // the first year with images (spec §2)
 
 interface Props {
   fires: ApiState<FireList>;
@@ -13,25 +13,24 @@ interface Props {
   onYear: (year: number | null) => void;
   onPick: (fire: Fire) => void;
   onDraw: () => void;
+  /** The fire under the mouse, here or on the map. */
+  hovered: number | null;
+  onHover: (fireId: number | null) => void;
   /** The user came back here from a later step. */
   returned: boolean;
 }
 
-export function FirePicker({ fires, year, onYear, onPick, onDraw, returned }: Props) {
+export function FirePicker({ fires, year, onYear, onPick, onDraw, hovered, onHover, returned }: Props) {
   const thisYear = new Date().getUTCFullYear();
   const years = Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, i) => thisYear - i);
   const list = fires.error ? undefined : (fires.data ?? fires.latest);
   return (
     <section aria-labelledby="picker" className="picker">
-      <p className="lead">
-        How badly a wildfire burned, and how the land recovers, seen from satellites.
-      </p>
       <StepHeading id="picker" focus={returned}>
         Choose a fire
       </StepHeading>
       <p>
-        Pick a known fire from the list or the map. If it is not there, draw the burned area
-        yourself.
+        Pick a known fire below or on the map. If yours is not there, draw the burned area.
       </p>
       <div className="tools">
         <label>
@@ -63,9 +62,15 @@ export function FirePicker({ fires, year, onYear, onPick, onDraw, returned }: Pr
                 ? `The ${String(list.features.length)} largest fires in this view. Zoom in or choose a year to see others.`
                 : `Known fires in this view: ${String(list.features.length)}`}
           </p>
-          <ul className="fires" aria-busy={fires.loading}>
+          <ul className="fires" aria-label="Fires" aria-busy={fires.loading}>
             {list.features.map((fire) => (
-              <FireItem key={fire.properties.id} fire={fire} onPick={onPick} />
+              <FireItem
+                key={fire.properties.id}
+                fire={fire}
+                hot={fire.properties.id === hovered}
+                onPick={onPick}
+                onHover={onHover}
+              />
             ))}
           </ul>
         </>
@@ -74,15 +79,31 @@ export function FirePicker({ fires, year, onYear, onPick, onDraw, returned }: Pr
   );
 }
 
-function FireItem({ fire, onPick }: { fire: Fire; onPick: (fire: Fire) => void }) {
+interface ItemProps extends Pick<Props, "onPick" | "onHover"> {
+  fire: Fire;
+  hot: boolean;
+}
+
+function FireItem({ fire, hot, onPick, onHover }: ItemProps) {
   const about = fire.properties;
+  const show = () => {
+    onHover(about.id);
+  };
+  const hide = () => {
+    onHover(null);
+  };
   return (
     <li>
       <button
         type="button"
+        className={hot ? "hot" : undefined}
         onClick={() => {
           onPick(fire);
         }}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
       >
         <strong>{fireName(about)}</strong>
         <span className="when">{about.start_date ? day(about.start_date) : about.year}</span>
