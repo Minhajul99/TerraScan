@@ -64,6 +64,7 @@ export interface Job {
   job_type: string;
   status: string;
   geometry: Outline;
+  fire_start: string;
   pre: DateWindow | null;
   post: DateWindow | null;
   sensors: Sensor[];
@@ -170,6 +171,9 @@ export interface Recovery {
   status: string;
   years: number[];
   series: RecoveryYear[];
+  /** Years with unburned forest nearby to compare with. Missing in an API from before ADR 0033. */
+  maps?: { year: number; tiles: string }[];
+  legend?: LegendEntry[];
 }
 
 export interface Explanation {
