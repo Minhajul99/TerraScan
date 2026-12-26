@@ -41,3 +41,5 @@ Rules:
 | [0029](0029-drawing-and-map-notes.md) | Drawing an area, and what the map tells | Proposed |
 | [0030](0030-three-dimensional-map.md) | The map in 3D | Proposed |
 | [0031](0031-forest-and-property.md) | What burned: forest and property | Proposed |
+| [0032](0032-tiles-in-groups-and-stopping.md) | Neighbouring tiles together, and stopping a job | Proposed |
+| [0033](0033-recovery-on-the-map.md) | Recovery on the map | Proposed |
