@@ -10,6 +10,20 @@ LIKELIHOOD = {
     5: "likely affected",
 }
 
+# ESA WorldCover classes without water, which is never mapped (ADR 0031).
+LAND_LABELS = {
+    10: "Forest",
+    20: "Shrubs",
+    30: "Grass",
+    40: "Farmland",
+    50: "Built-up land",
+    60: "Bare ground",
+    70: "Snow and ice",
+    90: "Wetland",
+    95: "Mangroves",
+    100: "Moss and lichen",
+}
+
 CLASS_LABELS = {
     1: "Unburned",
     2: "Low severity",
