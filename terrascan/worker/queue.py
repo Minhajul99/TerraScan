@@ -19,12 +19,13 @@ from terrascan.db.models import (
     Composite,
     LandStat,
     Recovery,
+    RecoveryMap,
     Result,
     SeverityPolygon,
     SeverityStat,
     TileResult,
 )
-from terrascan.grid.tiling import TileId, tile_box_lonlat
+from terrascan.grid.tiling import TileId, group_of, tile_box_lonlat
 from terrascan.pipeline.storage import Layer
 from terrascan.pipeline.windows import Window, summer
 from terrascan.recovery.series import YearClass
@@ -107,6 +108,23 @@ _CLAIM = text("""
         ORDER BY id LIMIT :count FOR UPDATE SKIP LOCKED)
     RETURNING id
 """)
+_FIRST = text("""
+    SELECT id, job_id, year, tile_id, attempts FROM job_tiles
+    WHERE status IN ('pending', 'retry') AND next_attempt_at <= now()
+    ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+""")
+_NEAR = text("""
+    SELECT id FROM job_tiles
+    WHERE job_id = :job AND year IS NOT DISTINCT FROM CAST(:year AS integer)
+        AND tile_id = ANY(:tiles) AND attempts = 0
+        AND status IN ('pending', 'retry') AND next_attempt_at <= now()
+    ORDER BY id FOR UPDATE SKIP LOCKED
+""")
+_TAKE = text("""
+    UPDATE job_tiles SET status = 'claimed', claimed_by = :worker, attempts = attempts + 1,
+        lease_until = now() + make_interval(secs => :lease)
+    WHERE id = ANY(:ids)
+""")
 # Skips a job that another worker is starting right now, so claims never wait for each other.
 _START_JOBS = text("""
     UPDATE jobs SET status = 'running'
@@ -173,6 +191,29 @@ def claim_tiles(
 ) -> list[TileTask]:
     """Take up to count tasks, oldest first. Workers never get the same one."""
     ids = list(db.scalars(_CLAIM, {"worker": worker, "count": count, "lease": lease_s}))
+    return _tasks(db, ids)
+
+
+def claim_group(db: Connection, worker: str, lease_s: float = LEASE_S) -> list[TileTask]:
+    """Take the oldest task, and with it the open tasks of its neighbours (ADR 0032).
+
+    They use the same images, so they download them together. A task that failed before goes
+    alone: if it brings its process down again, it does not take the others with it.
+    """
+    first = db.execute(_FIRST).one_or_none()
+    if first is None:
+        return []
+    ids = [first.id]
+    if first.attempts == 0:
+        near = [str(tile) for tile in group_of(TileId.parse(first.tile_id))]
+        found = db.scalars(_NEAR, {"job": first.job_id, "year": first.year, "tiles": near})
+        ids = sorted({first.id, *found})
+    db.execute(_TAKE, {"worker": worker, "ids": ids, "lease": lease_s})
+    return _tasks(db, ids)
+
+
+def _tasks(db: Connection, ids: list[int]) -> list[TileTask]:
+    """What the worker has to know about the tasks it has just claimed."""
     if not ids:
         return []
     db.execute(_START_JOBS, {"ids": ids})
@@ -327,6 +368,21 @@ def release(db: Connection, worker: str) -> int:
         "WHERE status = 'claimed' AND claimed_by = :worker"
     )
     return db.execute(query, {"worker": worker}).rowcount
+
+
+def renew(db: Connection, worker: str, lease_s: float = LEASE_S) -> int:
+    """Keep the tasks that this worker still processes. A worker that died cannot do this."""
+    query = text(
+        "UPDATE job_tiles SET lease_until = now() + make_interval(secs => :lease) "
+        "WHERE status = 'claimed' AND claimed_by = :worker"
+    )
+    return db.execute(query, {"worker": worker, "lease": lease_s}).rowcount
+
+
+def cancelled(db: Connection, jobs: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these jobs the user has stopped."""
+    query = text("SELECT id FROM jobs WHERE id = ANY(:jobs) AND status = 'cancelled'")
+    return set(db.scalars(query, {"jobs": list(jobs)}))
 
 
 def queue_length(db: Connection) -> int:
@@ -505,20 +561,31 @@ def store_merge(
     return True
 
 
-def tile_stats(db: Connection, task: MergeTask) -> list[tuple[int, dict[str, Any]]]:
-    """(year, sums) of every finished recovery tile."""
+def tile_stats(db: Connection, task: MergeTask) -> list[tuple[str, int, dict[str, Any]]]:
+    """(tile, year, sums) of every finished recovery tile."""
     query = text(
-        "SELECT year, stats FROM job_tiles WHERE job_id = :job AND status = 'done' ORDER BY id"
+        "SELECT tile_id, year, stats FROM job_tiles WHERE job_id = :job AND status = 'done' "
+        "ORDER BY id"
     )
-    return [(r.year, r.stats) for r in db.execute(query, {"job": task.job_id})]
+    return [(r.tile_id, r.year, r.stats) for r in db.execute(query, {"job": task.job_id})]
 
 
 def finish_recovery(
-    db: Connection, task: MergeTask, series: Sequence[YearClass], newest: date | None
+    db: Connection,
+    task: MergeTask,
+    series: Sequence[YearClass],
+    newest: date | None,
+    maps: dict[int, str],
 ) -> bool:
-    """Store the series and end the job, together. False if the lease was lost."""
+    """Store the series and the maps and end the job, together. False if the lease was lost."""
     if not finish_job(db, task, newest):
         return False
+    db.execute(delete(RecoveryMap).where(RecoveryMap.job_id == task.job_id))
+    if maps:
+        db.execute(
+            insert(RecoveryMap.__table__),  # type: ignore[arg-type]
+            [{"job_id": task.job_id, "year": year, "path": path} for year, path in maps.items()],
+        )
     db.execute(delete(Recovery).where(Recovery.job_id == task.job_id))
     if series:
         db.execute(

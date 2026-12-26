@@ -21,6 +21,7 @@ from sqlalchemy.exc import OperationalError
 from terrascan.db.engine import create_db_engine
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window
+from terrascan.recovery.map import RecoveryMapSpec
 from terrascan.recovery.tile import RecoveryOutput, RecoverySpec, Sums
 from terrascan.worker import loop, queue
 from terrascan.worker.loop import Worker, refuse_admin
@@ -120,6 +121,43 @@ def test_workers_get_different_tasks_oldest_job_first(live: Any) -> None:
     assert (task.pre, task.post, task.sensors) == (PRE, POST, ("s1", "s2"))
     assert task.sev is not None
     assert (task.sev.version, task.sev.sha256) == ("sev-1", "a" * 64)
+
+
+def test_neighbours_are_taken_together(live: Any) -> None:
+    """ADR 0032: they share their downloads. Another job, year or group does not belong to it."""
+    near = ["32622-0132-2071", "32622-0133-2071", "32622-0132-2070"]
+    first = add_job(live.admin, ["32622-0136-2071", *near])
+    add_job(live.admin, near)
+    with live.worker.begin() as a, live.worker.begin() as b:
+        one, two = queue.claim_group(a, "a"), queue.claim_group(b, "b")
+        three, four = queue.claim_group(a, "a"), queue.claim_group(b, "b")
+    assert [t.tile_id for t in one] == ["32622-0136-2071"]
+    assert [(t.job_id, t.tile_id) for t in two] == [(first, tile) for tile in near]
+    assert len(three) == 3
+    assert four == []
+
+
+def test_a_task_that_failed_goes_alone(live: Any) -> None:
+    """It may have brought down the process of its group."""
+    add_job(live.admin, TILES[:2])
+    with live.worker.begin() as db:
+        group = queue.claim_group(db, "a")
+        assert len(group) == 2
+        for task in group:
+            queue.fail_tile(db, task, "a", "the process crashed")
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE job_tiles SET next_attempt_at = now()"))
+    with live.worker.begin() as db:
+        assert [len(queue.claim_group(db, "a")) for _ in range(3)] == [1, 1, 0]
+
+
+def test_a_working_worker_keeps_its_tasks(live: Any) -> None:
+    add_job(live.admin, TILES[:2])
+    with live.worker.begin() as db:
+        queue.claim_group(db, "a", lease_s=-1)
+        assert queue.renew(db, "b") == 0
+        assert queue.renew(db, "a") == 2
+        assert queue.reap(db) == 0
 
 
 def test_retry_with_growing_waits_then_dead(live: Any) -> None:
@@ -301,6 +339,36 @@ def test_stopping_gives_tasks_back_at_once(live: Any) -> None:
     running = "SELECT count(*) FROM job_tiles WHERE status = 'claimed'"
     run_until(live, worker, lambda: rows(live.admin, running) == [(2,)])
     assert rows(live.admin, "SELECT status, attempts FROM job_tiles") == [("retry", 0)] * 2
+
+
+def test_a_stopped_job_ends_and_the_next_one_starts(live: Any) -> None:
+    stopped = add_job(live.admin, TILES[:2])
+
+    def tile(spec: TileSpec, job: str) -> TileOutput:
+        if job == str(stopped):
+            time.sleep(2)
+        return output()
+
+    def stop_it() -> None:
+        while rows(live.admin, running) != [(2,)]:
+            time.sleep(0.05)
+        with live.admin.begin() as db:  # what the API does
+            db.execute(text("UPDATE job_tiles SET status = 'cancelled', lease_until = NULL"))
+            db.execute(text("UPDATE jobs SET status = 'cancelled', finished_at = now()"))
+        add_job(live.admin, TILES[:1])
+
+    running = "SELECT count(*) FROM job_tiles WHERE status = 'claimed'"
+    user = Thread(target=stop_it)
+    user.start()
+    worker = Worker(live.worker, "unused", slots=1, run_tile=tile, run_merge=merged)
+    run_until(live, worker, lambda: job_status(live) == ["cancelled", "succeeded"])
+    user.join()
+    assert job_status(live) == ["cancelled", "succeeded"]
+    # What was still being worked on is thrown away.
+    assert rows(
+        live.admin, "SELECT DISTINCT status FROM job_tiles WHERE job_id = :job", job=stopped
+    ) == [("cancelled",)]
+    assert len(rows(live.admin, "SELECT 1 FROM tile_results")) == 1
 
 
 def _hang(_: TileSpec, __: str) -> TileOutput:
@@ -490,11 +558,18 @@ def test_a_recovery_job_from_queue_to_series(live: Any) -> None:
         seen.append(spec)
         n = 1.0 if spec.year == 2026 else 2.0
         groups = {0: Sums(1000, 1000, 800, 600), 4: Sums(100, 50, 10 * n, 15 * n)}
-        return RecoveryOutput(groups, date(spec.year, 9, 1))
+        path = f"tiles/{spec.tile_id}/{spec.year}/nbr.tif"
+        return RecoveryOutput(groups, date(spec.year, 9, 1), nbr_path=path)
+
+    asked: list[RecoveryMapSpec] = []
+
+    def maps(spec: RecoveryMapSpec) -> dict[int, str]:
+        asked.append(spec)
+        return {part.year: f"jobs/r/recovery-{part.year}.tif" for part in spec.years}
 
     run_until(
         live,
-        Worker(live.worker, "unused", run_tile=tile, run_merge=merged),
+        Worker(live.worker, "unused", run_tile=tile, run_merge=merged, run_maps=maps),
         lambda: job_status(live) == ["succeeded"] * 2,
     )
     assert {s.burn_map for s in seen} == {"jobs/x/best.tif"}
@@ -509,3 +584,12 @@ def test_a_recovery_job_from_queue_to_series(live: Any) -> None:
     ]
     newest = rows(live.admin, "SELECT s2_newest FROM jobs WHERE job_type = 'recovery'")
     assert newest == [(date(2027, 9, 1),)]
+    (spec,) = asked
+    assert [(p.year, p.control_nbr, len(p.tiles)) for p in spec.years] == [
+        (2026, 0.6, 2),
+        (2027, 0.6, 2),
+    ]
+    assert rows(live.admin, "SELECT job_id, year, path FROM recovery_maps ORDER BY year") == [
+        (job, 2026, "jobs/r/recovery-2026.tif"),
+        (job, 2027, "jobs/r/recovery-2027.tif"),
+    ]

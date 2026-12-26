@@ -6,13 +6,13 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Event
 
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace import Span, Status, StatusCode
 from shapely import from_wkb, to_wkb
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,18 +21,19 @@ from terrascan.exposure.join import find_affected, record
 from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import tiles_covering
 from terrascan.logs import job_context, redact, setup_logging
-from terrascan.pipeline.isolate import run_isolated
+from terrascan.pipeline.isolate import run_isolated, run_many
+from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps
 from terrascan.recovery.series import add_up, newest_image
-from terrascan.recovery.tile import RecoveryOutput, RecoverySpec, process_year
 from terrascan.telemetry import continue_trace, meter, tracer
 from terrascan.worker import queue
+from terrascan.worker.group import Output, Spec, TileFailure, process_group
 from terrascan.worker.merge import MergeOutput, MergeSpec, merge_rasters
-from terrascan.worker.tile import TileOutput, TileSpec, process_tile
 
 logger = logging.getLogger(__name__)
 
 IDLE_S = 0.5
 REAP_EVERY_S = 60.0
+STOP_CHECK_S = 1.0  # how often to look for jobs that the user stopped
 DATABASE_WAIT_S = 5.0
 MERGE_TIMEOUT_S = 300.0
 EXPOSURE_TIMEOUT_MS = 180_000  # per statement, and there are two
@@ -44,20 +45,16 @@ _job_age = meter.create_gauge("terrascan.newest_image.age", unit="d")
 _queue = meter.create_gauge("terrascan.queue.length", description="Tasks waiting")
 
 
-Spec = TileSpec | RecoverySpec
-Output = TileOutput | RecoveryOutput
-
-
-def _tile_in_child(spec: Spec, job_id: str) -> Output:
-    setup_logging()
-    with job_context(job_id):
-        return process_year(spec) if isinstance(spec, RecoverySpec) else process_tile(spec)
-
-
 def _merge_in_child(spec: MergeSpec) -> MergeOutput:
     setup_logging()
     with job_context(spec.job_id):
         return merge_rasters(spec)
+
+
+def _maps_in_child(spec: RecoveryMapSpec) -> dict[int, str]:
+    setup_logging()
+    with job_context(spec.job_id):
+        return draw_maps(spec)
 
 
 def worker_name() -> str:
@@ -81,57 +78,92 @@ class Worker:
     tile_timeout_s: float = 240.0
     lease_s: float = queue.LEASE_S
     reap_every_s: float = REAP_EVERY_S
-    # A tile that hangs is killed. The queue tries it again, so one attempt is enough here.
+    # Tests replace these. Otherwise the work happens in processes that can be killed.
     run_tile: Callable[[Spec, str], Output] | None = None
     run_merge: Callable[[MergeSpec], MergeOutput] | None = None
+    run_maps: Callable[[RecoveryMapSpec], dict[int, str]] | None = None
     name: str = field(default_factory=worker_name)
     stop: Event = field(default_factory=Event)
+    _cancelled: frozenset[uuid.UUID] = frozenset()  # running jobs that the user stopped
 
-    def _tile(self, spec: Spec, job_id: str) -> Output:
-        if self.run_tile is not None:
-            return self.run_tile(spec, job_id)
-        return run_isolated(_tile_in_child, spec, job_id, timeout_s=self.tile_timeout_s, attempts=1)
+    def _results(
+        self, specs: Sequence[Spec], job_id: uuid.UUID
+    ) -> Iterator[tuple[int, Output | TileFailure]]:
+        """Position and result of each tile. Ends early when the user stops the job.
+
+        A group that hangs is killed. The queue tries its tiles again, one by one.
+        """
+        if self.run_tile is None:
+            yield from run_many(
+                process_group,
+                specs,
+                str(job_id),
+                timeout_s=self.tile_timeout_s,
+                stopped=lambda: job_id in self._cancelled,
+            )
+            return
+        for place, spec in enumerate(specs):
+            if job_id in self._cancelled:
+                return
+            try:
+                yield place, self.run_tile(spec, str(job_id))
+            except Exception as error:
+                yield place, TileFailure(f"{type(error).__name__}: {error}")
 
     def _merge(self, spec: MergeSpec) -> MergeOutput:
         if self.run_merge is not None:
             return self.run_merge(spec)
         return run_isolated(_merge_in_child, spec, timeout_s=MERGE_TIMEOUT_S, attempts=1)
 
-    def process(self, task: queue.TileTask) -> None:
-        """One tile. The database is used before and after, never during."""
-        context = continue_trace(task.traceparent)
+    def process(self, group: Sequence[queue.TileTask]) -> None:
+        """Neighbouring tiles of one job. The database is used after each one, never during."""
+        job_id = group[0].job_id
         with (
-            job_context(task.job_id),
-            tracer.start_as_current_span("tile", context=context) as span,
+            job_context(job_id),
+            tracer.start_as_current_span(
+                "tiles", context=continue_trace(group[0].traceparent)
+            ) as span,
         ):
-            span.set_attributes(
-                {"job.id": str(task.job_id), "tile.id": task.tile_id, "attempt": task.attempt}
-            )
+            span.set_attributes({"job.id": str(job_id), "tiles": len(group)})
+            open_tasks = dict(enumerate(group))
             try:
-                output = self._tile(task.spec(self.storage), str(task.job_id))
+                specs = [task.spec(self.storage) for task in group]
+                for place, result in self._results(specs, job_id):
+                    task = open_tasks.pop(place)
+                    if isinstance(result, TileFailure):
+                        self._failed(task, result.reason, span)
+                    else:
+                        self._finished(task, result)
             except Exception as error:
-                reason = redact(f"{type(error).__name__}: {error}")
-                span.set_status(Status(StatusCode.ERROR, reason[:200]))
-                with self.engine.begin() as db:
-                    status = queue.fail_tile(db, task, self.name, reason)
-                _tiles.add(1, {"outcome": status or "lost"})
-                logger.warning(
-                    "tile %s failed, now %s: %s", task.tile_id, status, reason[: queue.MAX_ERROR]
-                )
-                return
-            with self.engine.begin() as db:
-                stored = queue.finish_tile(db, task, self.name, output)
-            _tiles.add(1, {"outcome": "done" if stored else "lost"})
-            _tile_time.record(output.seconds)
-            _composites.add(output.cached_composites, {"cache": "hit"})
-            _composites.add(len(output.new_composites), {"cache": "miss"})
-            logger.info(
-                "tile %s %s in %.1f s, %d composites from cache",
-                task.tile_id,
-                "done" if stored else "finished too late",
-                output.seconds,
-                output.cached_composites,
-            )
+                # The process hung or crashed. Nobody knows which tile it was.
+                for task in open_tasks.values():
+                    self._failed(task, f"{type(error).__name__}: {error}", span)
+
+    def _finished(self, task: queue.TileTask, output: Output) -> None:
+        with self.engine.begin() as db:
+            stored = queue.finish_tile(db, task, self.name, output)
+        _tiles.add(1, {"outcome": "done" if stored else "lost"})
+        _tile_time.record(output.seconds)
+        _composites.add(output.cached_composites, {"cache": "hit"})
+        _composites.add(len(output.new_composites), {"cache": "miss"})
+        logger.info(
+            "tile %s %s in %.1f s, %d composites from cache",
+            task.tile_id,
+            "done" if stored else "finished too late",
+            output.seconds,
+            output.cached_composites,
+        )
+
+    def _failed(self, task: queue.TileTask, reason: str, span: Span) -> None:
+        reason = redact(reason)
+        with self.engine.begin() as db:
+            status = queue.fail_tile(db, task, self.name, reason)
+        if status is not None:
+            span.set_status(Status(StatusCode.ERROR, reason[:200]))
+        _tiles.add(1, {"outcome": status or "lost"})
+        logger.warning(
+            "tile %s failed, now %s: %s", task.tile_id, status, reason[: queue.MAX_ERROR]
+        )
 
     def merge(self, task: queue.MergeTask) -> None:
         context = continue_trace(task.traceparent)
@@ -208,33 +240,81 @@ class Worker:
         return done
 
     def finish_recovery(self, task: queue.MergeTask) -> None:
-        """Add up the tiles of a recovery job. Only numbers, so no process of its own."""
+        """Add up the tiles of a recovery job, and draw a map for each year."""
         with self.engine.begin() as db:
-            sums = queue.tile_stats(db, task)
-            if not sums:
+            found = queue.tile_stats(db, task)
+        if not found:
+            with self.engine.begin() as db:
                 queue.fail_merge(db, task, "no tile succeeded", final=True)
-                logger.error("job failed: no tile succeeded")
-                return
-            stored = queue.finish_recovery(db, task, add_up(sums), newest_image(sums))
-        logger.info("recovery %s: %d tiles", "stored" if stored else "too late", len(sums))
+            logger.error("job failed: no tile succeeded")
+            return
+        sums = [(year, stats) for _, year, stats in found]
+        series = add_up(sums)
+        controls = {row.year: row.control_nbr_mean for row in series}
+        years = tuple(
+            YearTiles(
+                year,
+                control,
+                tuple((tile, s["nbr"]) for tile, y, s in found if y == year and s.get("nbr")),
+            )
+            for year, control in controls.items()
+            if control is not None
+        )
+        years = tuple(year for year in years if year.tiles)
+        spec = RecoveryMapSpec(str(task.job_id), task.epsg, years, self.storage)
+        try:
+            if self.run_maps is not None:
+                maps = self.run_maps(spec)
+            elif not years:
+                maps = {}
+            else:
+                maps = run_isolated(_maps_in_child, spec, timeout_s=MERGE_TIMEOUT_S, attempts=1)
+        except Exception as error:
+            reason = redact(f"{type(error).__name__}: {error}")
+            with self.engine.begin() as db:
+                queue.fail_merge(db, task, reason)
+            logger.warning("recovery maps failed: %s", reason[: queue.MAX_ERROR])
+            return
+        with self.engine.begin() as db:
+            stored = queue.finish_recovery(db, task, series, newest_image(sums), maps)
+        logger.info(
+            "recovery %s: %d tiles, %d maps",
+            "stored" if stored else "too late",
+            len(sums),
+            len(maps),
+        )
 
-    def _fill(self, pool: ThreadPoolExecutor, free: int) -> list[Future[None]]:
-        """Start merges first: they are short, and somebody waits for the map."""
-        started = []
+    def _fill(self, pool: ThreadPoolExecutor, free: int) -> dict[Future[None], uuid.UUID]:
+        """Start merges first: they are short, and somebody waits for the map.
+
+        Returns the job of each new piece of work.
+        """
+        started = {}
         while free > 0:
             with self.engine.begin() as db:
                 merge = queue.claim_merge(db, self.lease_s)
             if merge is None:
                 break
-            started.append(pool.submit(self.merge, merge))
+            started[pool.submit(self.merge, merge)] = merge.job_id
             free -= 1
-        if free > 0:
+        while free > 0:
             with self.engine.begin() as db:
-                tasks = queue.claim_tiles(db, self.name, free, self.lease_s)
-            started += [pool.submit(self.process, task) for task in tasks]
+                group = queue.claim_group(db, self.name, self.lease_s)
+            if not group:
+                break
+            started[pool.submit(self.process, group)] = group[0].job_id
+            free -= 1
         return started
 
+    def _look_for_stops(self, jobs: Sequence[uuid.UUID]) -> None:
+        """The threads of a stopped job see this within a second, and kill their process."""
+        if jobs:
+            with self.engine.begin() as db:
+                self._cancelled = frozenset(queue.cancelled(db, jobs))
+
     def _reap(self) -> None:
+        with self.engine.begin() as db:
+            queue.renew(db, self.name, self.lease_s)
         with self.engine.begin() as db:
             freed = queue.reap(db)
             _queue.set(queue.queue_length(db))
@@ -244,22 +324,25 @@ class Worker:
     def run(self) -> None:
         """Work until stop is set. Then give the open tasks back at once."""
         logger.info("worker %s started with %d slots", self.name, self.slots)
-        running: set[Future[None]] = set()
-        next_reap = 0.0
+        running: dict[Future[None], uuid.UUID] = {}
+        next_reap = next_look = 0.0
         with ThreadPoolExecutor(self.slots, thread_name_prefix="tile") as pool:
             while not self.stop.is_set():
                 try:
                     if time.monotonic() >= next_reap:
                         self._reap()
                         next_reap = time.monotonic() + self.reap_every_s
-                    running |= set(self._fill(pool, self.slots - len(running)))
+                    if time.monotonic() >= next_look:
+                        self._look_for_stops(list(set(running.values())))
+                        next_look = time.monotonic() + STOP_CHECK_S
+                    running |= self._fill(pool, self.slots - len(running))
                 except SQLAlchemyError as error:
                     # For example a database restart. Leases cover what was running.
                     logger.error("database problem: %s", type(error).__name__)
                     self.stop.wait(DATABASE_WAIT_S)
                 self.stop.wait(IDLE_S if len(running) in (0, self.slots) else 0.2)
                 for future in [f for f in running if f.done()]:
-                    running.remove(future)
+                    del running[future]
                     if problem := future.exception():
                         logger.error("a task ended with %s", type(problem).__name__)
             self._shut_down()
