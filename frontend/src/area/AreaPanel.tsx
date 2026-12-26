@@ -2,9 +2,12 @@ import { Problem } from "../api/Problem";
 import type { AreaCheck, FireProperties, Outline, Windows } from "../api/types";
 import { type ApiState, useApi } from "../api/useApi";
 import { StepHeading } from "../StepHeading";
+import { TermTip } from "../Tip";
 import { Advice } from "../windows/Advice";
 import { WindowPicker } from "../windows/WindowPicker";
-import { areaKm2, MAX_AREA_KM2 } from "./size";
+import { AreaFacts } from "./AreaFacts";
+import { FiresHere } from "./FiresHere";
+import { isTooLarge, MAX_AREA_KM2 } from "./size";
 import { StartForm } from "./StartForm";
 
 export interface Dates {
@@ -28,15 +31,50 @@ interface Props {
   onStarted: (jobId: string) => void;
 }
 
+const TYPING_MS = 300;
+
 /** The area and dates of the fire, checked by the API. */
 export function AreaPanel(props: Props) {
   const { title, fire, outline, drawn, dates, onDates, windows, onWindows, onDraw, onBack, onStarted } = props;
   const today = new Date().toISOString().slice(0, 10);
+  const area = outline.data;
+  const tooLarge = area !== undefined && isTooLarge(area);
+  const suggestion = useApi<AreaCheck>(
+    !area || tooLarge || !dates.start
+      ? null
+      : {
+          path: "/windows/suggest",
+          body: { fire_start: dates.start, fire_end: dates.end || null, geometry: area },
+        },
+    TYPING_MS,
+  );
   return (
     <section aria-labelledby="area">
       <StepHeading id="area" focus onBack={onBack}>
         {title}
       </StepHeading>
+      {area && (
+        <AreaFacts
+          shape={area}
+          km2={suggestion.data?.area_km2}
+          squares={suggestion.data?.tiles}
+        />
+      )}
+      {drawn && !tooLarge && (
+        <button type="button" onClick={onDraw}>
+          Change the area
+        </button>
+      )}
+      {area && drawn && !fire && <FiresHere area={area} dates={dates} onDates={onDates} />}
+      {outline.error && (
+        <Problem error={outline.error} retry={outline.retry}>
+          <button type="button" onClick={onDraw}>
+            Draw the area
+          </button>
+        </Problem>
+      )}
+      {outline.loading && <p role="status">Loading the outline…</p>}
+      <h3 className="part">When it burned</h3>
       <div className="dates">
         <label>
           Fire started
@@ -70,17 +108,11 @@ export function AreaPanel(props: Props) {
           The sources disagree about the dates of this fire. Check them before you go on.
         </p>
       )}
-      {outline.error && (
-        <Problem error={outline.error} retry={outline.retry}>
-          <button type="button" onClick={onDraw}>
-            Draw the area
-          </button>
-        </Problem>
-      )}
-      {outline.loading && <p role="status">Loading the outline…</p>}
-      {outline.data && (
+      {area && (
         <Check
-          outline={outline.data}
+          outline={area}
+          tooLarge={tooLarge}
+          suggestion={suggestion}
           dates={dates}
           drawn={drawn}
           windows={windows}
@@ -95,6 +127,8 @@ export function AreaPanel(props: Props) {
 
 interface CheckProps {
   outline: Outline;
+  tooLarge: boolean;
+  suggestion: ApiState<AreaCheck>;
   dates: Dates;
   drawn: boolean;
   windows: Windows | null;
@@ -103,19 +137,10 @@ interface CheckProps {
   onStarted: (jobId: string) => void;
 }
 
-const TYPING_MS = 300;
-
-/** The size of the area and the days to compare. The API suggests the days and checks changes. */
+/** The days to compare. The API suggests the days and checks changes. */
 function Check(props: CheckProps) {
-  const { outline, dates, drawn, windows, onWindows, onDraw, onStarted } = props;
-  // Our size is up to 1% off, so close to the limit the API decides.
-  const km2 = areaKm2(outline);
-  const tooLarge = km2 > MAX_AREA_KM2 * 1.01;
+  const { outline, tooLarge, suggestion, dates, drawn, windows, onWindows, onDraw, onStarted } = props;
   const about = { fire_start: dates.start, fire_end: dates.end || null, geometry: outline };
-  const suggestion = useApi<AreaCheck>(
-    tooLarge || !dates.start ? null : { path: "/windows/suggest", body: about },
-    TYPING_MS,
-  );
   const complete =
     windows && [windows.pre, windows.post].every(({ start, end }) => start !== "" && end !== "");
   const own = useApi<AreaCheck>(
@@ -125,14 +150,14 @@ function Check(props: CheckProps) {
 
   const again = (
     <button type="button" onClick={onDraw}>
-      {drawn ? "Draw it again" : "Draw the area"}
+      {drawn ? "Change the area" : "Draw the area"}
     </button>
   );
   if (tooLarge) {
     return (
       <div role="alert" className="problem">
         <p>
-          This area is about {km2.toFixed(0)} km². It can be at most {MAX_AREA_KM2} km².
+          This area is too large. It can be at most {MAX_AREA_KM2} km².
         </p>
         {again}
       </div>
@@ -147,7 +172,9 @@ function Check(props: CheckProps) {
   }
   if (!suggestion.data) {
     return (
-      <p role="status">{dates.start ? "Checking the area…" : "Enter the day the fire started."}</p>
+      <p role="status">
+        {dates.start ? "Checking the area…" : "Enter the day the fire started to go on."}
+      </p>
     );
   }
 
@@ -155,9 +182,11 @@ function Check(props: CheckProps) {
   const found = windows ? own.data : suggestion.data;
   return (
     <>
-      <p role="status">The area is {suggestion.data.area_km2.toFixed(1)} km².</p>
       <section className="group" aria-labelledby="compare">
-        <h3 id="compare">Images to compare</h3>
+        <div className="heading">
+          <h3 id="compare">Images to compare</h3>
+          <TermTip term="days" />
+        </div>
         <WindowPicker windows={shown} onChange={onWindows} />
         {windows && !complete && <p role="status">Fill in all four days.</p>}
         {own.error && <Problem error={own.error} retry={own.retry} />}
