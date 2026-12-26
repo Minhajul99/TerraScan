@@ -1,9 +1,15 @@
 import type { ResultLayer } from "../api/types";
+import { LAYERS } from "../terms";
+import { Tip } from "../Tip";
+import { Mark } from "./Mark";
+import { Meaning } from "./Meaning";
 import { Swatch } from "./Swatch";
 
 interface Props {
   layers: ResultLayer[];
   shown: ResultLayer;
+  /** Whether buildings and roads are marked. */
+  marked: boolean;
   onShow: (name: string) => void;
   /** null when there is nothing to compare with. */
   comparing: boolean | null;
@@ -11,12 +17,15 @@ interface Props {
 }
 
 /** What the map shows, and what its colours mean. */
-export function MapKey({ layers, shown, onShow, comparing, onCompare }: Props) {
+export function MapKey({ layers, shown, marked, onShow, comparing, onCompare }: Props) {
+  const about = LAYERS[shown.name];
   return (
     <section className="key" aria-label="Map key">
-      <label>
-        Map shows
+      <div className="shows">
+        <label htmlFor="map-shows">Map shows</label>
+        {about && <Tip about={shown.title} text={about} />}
         <select
+          id="map-shows"
           value={shown.name}
           onChange={(event) => {
             onShow(event.target.value);
@@ -28,15 +37,30 @@ export function MapKey({ layers, shown, onShow, comparing, onCompare }: Props) {
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {shown.legend.length > 0 && (
         <ul className="legend">
           {shown.legend.map(({ value, label, colour }) => (
             <li key={value}>
               <Swatch colour={colour} />
-              {label}
+              <span>
+                {label}
+                <Meaning layer={shown.name} value={value} />
+              </span>
             </li>
           ))}
+        </ul>
+      )}
+      {marked && (
+        <ul className="legend marks">
+          <li>
+            <Mark likely />
+            Likely affected building
+          </li>
+          <li>
+            <Mark likely={false} />
+            Possibly affected building
+          </li>
         </ul>
       )}
       {comparing !== null && (
