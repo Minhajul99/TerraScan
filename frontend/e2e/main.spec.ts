@@ -117,10 +117,24 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
 
   await page.getByRole("tab", { name: "Recovery" }).click();
   await page.getByRole("button", { name: "Map the recovery" }).click();
+  // Stop it, and go on from there.
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("You stopped this analysis")).toBeVisible({ timeout: 15_000 });
+  const greenness = page.waitForResponse(
+    (answer) => /\/recovery\/20\d\d\/tiles\//.test(answer.url()) && answer.status() === 200,
+    { timeout: 8 * 60_000 },
+  );
+  await page.getByRole("button", { name: "Go on" }).click();
   // The line in the chart. The introduction above it has the same words in a sentence.
   await expect(page.getByText("Unburned forest nearby", { exact: true })).toBeVisible({
     timeout: 8 * 60_000,
   });
+  await greenness;
+  const key = page.getByRole("region", { name: "Map key" });
+  await expect(key.getByLabel("Map shows")).toHaveValue(/^recovery-20\d\d$/);
+  await expect(key).toContainText("Like the forest nearby");
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath("recovery.png") });
 
   await page.getByRole("tab", { name: "Reasons" }).click();
   await page.getByLabel("Square").selectOption("1");
