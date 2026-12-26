@@ -10,6 +10,7 @@ import { authHeaders } from "../api/token";
 import type { AssetShapes, Corners, Explanation, ResultLayer, TileStatus } from "../api/types";
 import { API_URL } from "../apiUrl";
 import { FIREWEED, INK, LICHEN, WHITE } from "./colours";
+import { SIGNAL } from "./marks";
 
 /** A layer of a finished job. */
 export interface Picture {
@@ -19,7 +20,7 @@ export interface Picture {
 }
 
 const NOTHING = { type: "FeatureCollection" as const, features: [] };
-const PICTURE = "picture";
+export const PICTURE = "picture";
 const HEAT = "heat";
 const LOW = 2; // the class of "possibly affected"
 
@@ -84,41 +85,63 @@ export const resultLayers: LayerSpecification[] = [
   },
 ];
 
+const symbol = { "icon-allow-overlap": true, "icon-ignore-placement": true } as const;
+// From half its size to around a whole house.
+const growing = (scale: number) =>
+  ["interpolate", ["linear"], ["zoom"], 12, 0.5 * scale, 15, scale, 18, 2.5 * scale] as never;
+
+/** Bright lines on dark casings, and hexagons (marks.ts). They show on every colour of the map. */
 export const assetLayers: LayerSpecification[] = [
+  {
+    id: "road-glow",
+    type: "line",
+    source: "assets",
+    filter: ["all", is("road"), ["!", possible]] as never,
+    paint: { "line-color": SIGNAL, "line-width": 12, "line-blur": 10, "line-opacity": 0.6 },
+  },
   {
     id: "road-edges",
     type: "line",
     source: "assets",
     filter: is("road") as never,
-    paint: { "line-color": WHITE, "line-width": 5 },
+    paint: { "line-color": INK, "line-width": 5 },
   },
   {
     id: "roads-likely",
     type: "line",
     source: "assets",
     filter: ["all", is("road"), ["!", possible]] as never,
-    paint: { "line-color": INK, "line-width": 2.5 },
+    paint: { "line-color": SIGNAL, "line-width": 2.25 },
   },
   {
     id: "roads-possible",
     type: "line",
     source: "assets",
     filter: ["all", is("road"), possible] as never,
-    paint: { "line-color": INK, "line-width": 2, "line-dasharray": [1.5, 1.5] },
+    paint: { "line-color": WHITE, "line-width": 2, "line-dasharray": [1.5, 1.5] },
   },
   {
     // From far away a building is smaller than a pixel, so it is a dot.
     id: "building-dots",
     type: "circle",
     source: "assets",
-    maxzoom: 15,
+    maxzoom: 12,
     filter: is("building") as never,
     paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1.5, 14, 3],
-      "circle-color": ["case", possible, WHITE, INK] as never,
-      "circle-stroke-color": ["case", possible, INK, WHITE] as never,
-      "circle-stroke-width": 1,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 1.5, 12, 3],
+      "circle-color": ["case", possible, WHITE, SIGNAL] as never,
+      "circle-stroke-color": INK,
+      "circle-stroke-width": 1.25,
     },
+  },
+  {
+    id: "building-glow",
+    type: "symbol",
+    source: "assets",
+    minzoom: 12,
+    filter: ["all", is("building"), ["!", possible]] as never,
+    layout: { ...symbol, "icon-image": "glow", "icon-size": growing(2) },
+    paint: { "icon-opacity": 0.55, "icon-opacity-transition": { duration: 650 } },
   },
   {
     id: "buildings",
@@ -126,7 +149,7 @@ export const assetLayers: LayerSpecification[] = [
     source: "assets",
     minzoom: 15,
     filter: is("building") as never,
-    paint: { "fill-color": ["case", possible, WHITE, INK] as never },
+    paint: { "fill-color": ["case", possible, WHITE, SIGNAL] as never, "fill-opacity": 0.85 },
   },
   {
     id: "building-edges",
@@ -134,8 +157,30 @@ export const assetLayers: LayerSpecification[] = [
     source: "assets",
     minzoom: 15,
     filter: is("building") as never,
-    paint: { "line-color": ["case", possible, INK, WHITE] as never, "line-width": 1.5 },
+    paint: { "line-color": INK, "line-width": 1.5 },
   },
+  {
+    id: "building-marks",
+    type: "symbol",
+    source: "assets",
+    minzoom: 12,
+    filter: is("building") as never,
+    layout: {
+      ...symbol,
+      "icon-image": ["case", possible, "possible", "likely"] as never,
+      "icon-size": growing(1),
+      "symbol-sort-key": ["case", possible, 0, 1] as never, // the likely ones on top
+    },
+  },
+];
+
+/** Buildings and roads that a click can find. */
+export const ASSET_LAYERS = [
+  "building-dots",
+  "building-marks",
+  "buildings",
+  "roads-likely",
+  "roads-possible",
 ];
 
 const api = () => new URL(API_URL, window.location.href);
