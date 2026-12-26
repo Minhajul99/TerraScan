@@ -20,7 +20,8 @@ from rasterio.windows import from_bounds
 from terrascan.grid.tiling import TileId
 from terrascan.pipeline.windows import Window
 
-Layer = Literal["severity", "radar", "best", "source", "before", "after"]
+Layer = Literal["severity", "radar", "best", "source", "before", "after", "forest"]  # of a job
+TileLayer = Layer | Literal["land"]
 _PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
 
 COG_OPTIONS: dict[str, Any] = {
@@ -39,7 +40,7 @@ def composite_path(
     return f"composites/{tile}/{sensor}/{dates}{part}/{version}/composite.tif"
 
 
-def tile_path(tile: TileId, key: str, layer: Layer) -> str:
+def tile_path(tile: TileId, key: str, layer: TileLayer) -> str:
     return f"tiles/{tile}/{key}/{layer}.tif"
 
 
