@@ -1,6 +1,6 @@
 {
   "globalHeaders": {
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://maps-cartes.services.geo.ca https://tiles.maps.eox.at API_ORIGIN; connect-src 'self' data: https://maps-cartes.services.geo.ca https://tiles.maps.eox.at API_ORIGIN; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://maps-cartes.services.geo.ca https://tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com API_ORIGIN; connect-src 'self' data: https://maps-cartes.services.geo.ca https://tiles.maps.eox.at https://elevation-tiles-prod.s3.amazonaws.com API_ORIGIN; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

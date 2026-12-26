@@ -1,6 +1,10 @@
 import { staticWebApp } from "../headers";
 
-const MAPS = ["https://maps-cartes.services.geo.ca", "https://tiles.maps.eox.at"];
+const MAPS = [
+  "https://maps-cartes.services.geo.ca",
+  "https://tiles.maps.eox.at",
+  "https://elevation-tiles-prod.s3.amazonaws.com",
+];
 
 function policy(apiUrl?: string): Map<string, string[]> {
   const text = staticWebApp(apiUrl).globalHeaders["Content-Security-Policy"] ?? "";
