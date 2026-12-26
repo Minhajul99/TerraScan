@@ -4,10 +4,12 @@ A native library can hang for good, as image loading did in M1 (docs/reviews/M1.
 cannot be stopped from outside, a process can.
 """
 
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from multiprocessing import get_all_start_methods, get_context
 from multiprocessing.connection import Connection
 from multiprocessing.context import BaseContext
+from threading import Lock
 from typing import Any
 
 
@@ -21,6 +23,21 @@ def _child(pipe: Connection, func: Callable[..., Any], args: tuple[Any, ...]) ->
     except Exception as error:
         result = (False, f"{type(error).__name__}: {error}")
     pipe.send(result)
+
+
+def _child_of_many(pipe: Connection, func: Callable[..., Any], args: tuple[Any, ...]) -> None:
+    lock = Lock()  # a pipe is not safe for several threads
+
+    def send(kind: str, value: Any = None) -> None:
+        with lock:
+            pipe.send((kind, value))
+
+    try:
+        for value in func(lambda: send("alive"), *args):
+            send("value", value)
+        send("end")
+    except Exception as error:
+        send("error", f"{type(error).__name__}: {error}")
 
 
 def _context(func: Callable[..., Any]) -> BaseContext:
@@ -67,3 +84,45 @@ def run_isolated[T](
             process.join()
             receiver.close()
     raise IsolatedTimeoutError(f"no result after {attempts} attempts of {timeout_s:g} s")
+
+
+LOOK_EVERY_S = 0.5
+
+
+def run_many[T](
+    func: Callable[..., Iterator[T]],
+    *args: object,
+    timeout_s: float,
+    stopped: Callable[[], bool] = lambda: False,
+) -> Iterator[T]:
+    """What the generator func(alive, *args) yields, from a process of its own.
+
+    Kills the process when it yields nothing and does not call alive() for timeout_s, and
+    at once when stopped() is true. After a stop there are no more values, and no error.
+    """
+    context: Any = _context(func)
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(target=_child_of_many, args=(sender, func, args), daemon=True)
+    process.start()
+    sender.close()  # so that a crash of the child ends the wait at once
+    last_sign = time.monotonic()
+    try:
+        while not stopped():
+            if not receiver.poll(LOOK_EVERY_S):
+                if time.monotonic() - last_sign > timeout_s:
+                    raise IsolatedTimeoutError(f"no sign of life for {timeout_s:g} s")
+                continue
+            last_sign = time.monotonic()
+            kind, value = receiver.recv()
+            if kind == "end":
+                return
+            if kind == "error":
+                raise RuntimeError(value)
+            if kind == "value":
+                yield value
+    except EOFError:
+        raise IsolatedTimeoutError("the process crashed") from None
+    finally:
+        process.kill()
+        process.join()
+        receiver.close()
