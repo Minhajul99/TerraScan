@@ -21,7 +21,7 @@ from odc.geo.geobox import GeoBox
 from pystac import Item
 from pystac_client.stac_api_io import StacApiIO
 from shapely import union, union_all
-from shapely.geometry import Polygon, shape
+from shapely.geometry import Polygon, box, shape
 from shapely.geometry.base import BaseGeometry
 from urllib3.util.retry import Retry
 
@@ -29,6 +29,7 @@ from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bound
 from terrascan.logs import hide_signatures
 from terrascan.pipeline.s1 import S1Stack
 from terrascan.pipeline.s2 import BANDS, S2Stack, baseline_offset
+from terrascan.pipeline.shared import SharedImages
 
 STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
 HALO_PX = 32
@@ -156,6 +157,7 @@ class PlanetaryComputerSource:
     polarisations: tuple[str, str] = ("vv", "vh")
     threads: int = 8
     s2_bands: tuple[str, ...] = BANDS  # fewer bands load faster, B02 is needed for smoke
+    shared: SharedImages | None = None  # with neighbouring tiles, see tile_group
 
     def load_s2(self, geobox: GeoBox, start: date, end: date) -> S2Stack:
         items = self._search(
@@ -255,13 +257,26 @@ class PlanetaryComputerSource:
             resampling="nearest",
             nodata=0,
             dtype="uint8",
-            patch_url=planetary_computer.sign,
+            patch_url=self._address(items, ["map"]),
             pool=_pool(self.threads),
         )
         classes: NDArray[np.uint8] = data["map"].isel(time=0).to_numpy()
         return classes
 
     def _search(
+        self, collection: str, geobox: GeoBox, start: date, end: date, query: dict[str, Any]
+    ) -> list[Item]:
+        """The items that touch the tile. A group asks once, for all its tiles."""
+        if self.shared is None:
+            return self._ask(collection, geobox, start, end, query)
+        whole = self.shared.area
+        items = self.shared.search(
+            (collection, start, end), lambda: self._ask(collection, whole, start, end, query)
+        )
+        area = box(*_area(geobox).bounds)
+        return [i for i in items if i.geometry is not None and shape(i.geometry).intersects(area)]
+
+    def _ask(
         self, collection: str, geobox: GeoBox, start: date, end: date, query: dict[str, Any]
     ) -> list[Item]:
         retry = Retry(
@@ -276,6 +291,14 @@ class PlanetaryComputerSource:
             query=query or None,
         )
         return list(search.items())
+
+    def _address(self, items: Sequence[Item], bands: list[str]) -> Callable[[str], str]:
+        """Where to read a file: at its signed address, or from the copy of the group."""
+        if self.shared is None:
+            sign: Callable[[str], str] = planetary_computer.sign
+            return sign
+        copies = self.shared.fetch(i.assets[b].href for i in items for b in bands)
+        return lambda url: copies.get(url) or planetary_computer.sign(url)
 
     def _load(
         self,
@@ -304,7 +327,7 @@ class PlanetaryComputerSource:
             resampling={"*": "bilinear", "SCL": "nearest"},
             nodata=nodata,
             dtype=dtype,
-            patch_url=planetary_computer.sign,
+            patch_url=self._address(items, bands),
             pool=_pool(self.threads),
         )
         if data.sizes["time"] != len(passes):
