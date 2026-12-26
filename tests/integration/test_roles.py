@@ -40,6 +40,7 @@ WORKER_RIGHTS = {
     "severity_polygons": ALL,
     "affected_assets": ALL,
     "recovery": ALL,
+    "recovery_maps": ALL,
     "assets_buildings": READ,
     "assets_roads": READ,
     "model_versions": READ,
