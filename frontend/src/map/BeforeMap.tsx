@@ -4,6 +4,7 @@ import { type CSSProperties, useCallback, useState } from "react";
 import type { Outline } from "../api/types";
 import { type Background, withBackground } from "./basemap";
 import { showArea, style } from "./layers";
+import { cameraOf, showTerrain } from "./terrain";
 import { type Picture, requestFor, showPicture } from "./resultLayers";
 
 interface Props {
@@ -12,43 +13,43 @@ interface Props {
   picture: Picture;
   outline: Outline | null;
   background: Background;
+  /** In 3D, like the main map. */
+  raised: boolean;
 }
 
 /** A second map over the first one, cut off at the slider. */
-export function BeforeMap({ main, picture, outline, background }: Props) {
+export function BeforeMap({ main, picture, outline, background, raised }: Props) {
   const [at, setAt] = useState(50);
 
   const create = useCallback(
     (container: HTMLDivElement | null) => {
       if (!container) return;
-      const view = () => ({
-        center: main.getCenter(),
-        zoom: main.getZoom(),
-        bearing: main.getBearing(),
-        pitch: main.getPitch(),
-      });
       const map = new MapLibre({
         container,
         style: withBackground(style, background),
-        ...view(),
+        ...cameraOf(main),
+        centerClampedToGround: false, // the main map says how high it is
         interactive: false,
         attributionControl: false, // the map below has it
         renderWorldCopies: false,
         transformRequest: requestFor,
       });
+      const follow = () => {
+        map.jumpTo({ ...cameraOf(main), elevation: main.getCenterElevation() });
+      };
       map.once("load", () => {
+        if (raised) showTerrain(map, true);
+        follow();
         showPicture(map, picture);
         showArea(map, outline);
       });
-      const following = main.on("move", () => {
-        map.jumpTo(view());
-      });
+      const following = main.on("move", follow);
       return () => {
         following.unsubscribe();
         map.remove();
       };
     },
-    [main, picture, outline, background],
+    [main, picture, outline, background, raised],
   );
 
   return (

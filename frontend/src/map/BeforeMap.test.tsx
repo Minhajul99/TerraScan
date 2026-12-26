@@ -12,7 +12,8 @@ test("follows the main map, and the slider moves with the keyboard", () => {
     getCenter: () => [-53, 47],
     getZoom: () => 11,
     getBearing: () => 0,
-    getPitch: () => 0,
+    getPitch: () => 60,
+    getCenterElevation: () => 120,
     on: (_: string, handler: () => void) => {
       moved = handler;
       return { unsubscribe };
@@ -22,9 +23,17 @@ test("follows the main map, and the slider moves with the keyboard", () => {
     layer: { name: "before", title: "", tiles: "/x", minzoom: 5, maxzoom: 18, legend: [] },
     bounds: [-54, 47, -53, 48] as [number, number, number, number],
   };
-  const { unmount } = render(<BeforeMap main={main} picture={picture} outline={null} background="plain" />);
+  const { unmount } = render(
+    <BeforeMap main={main} picture={picture} outline={null} background="plain" raised />,
+  );
   act(moved);
-  expect(side.jumpTo).toHaveBeenCalledWith({ center: [-53, 47], zoom: 11, bearing: 0, pitch: 0 });
+  expect(side.jumpTo).toHaveBeenCalledWith({
+    center: [-53, 47],
+    zoom: 11,
+    bearing: 0,
+    pitch: 60,
+    elevation: 120,
+  });
 
   const slider = screen.getByRole("slider", { name: /photo before the fire/ });
   expect(slider).toHaveValue("50");
