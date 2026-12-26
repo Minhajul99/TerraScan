@@ -31,6 +31,11 @@ def has_photos() -> ColumnElement[bool]:
     return or_(TileResult.severity_path.is_(None), TileResult.before_path.is_not(None))
 
 
+def has_land() -> ColumnElement[bool]:
+    """The result knows the kind of land. Those from before ADR 0031 do not, and are redone."""
+    return TileResult.land_path.is_not(None)
+
+
 def settled() -> ColumnElement[bool]:
     """The result was computed late enough to have seen every scene of its windows."""
     return TileResult.post_end <= cast(TileResult.computed_at, SqlDate) - SETTLED.days
