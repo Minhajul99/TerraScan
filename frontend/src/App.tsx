@@ -1,9 +1,12 @@
+import type { Geometry, Position } from "geojson";
 import { useState } from "react";
 
 import type { Fire, FireList, FireProperties, Outline, Windows } from "./api/types";
 import { type ApiState, useApi } from "./api/useApi";
 import { AreaPanel, type Dates } from "./area/AreaPanel";
+import { DrawBar } from "./area/DrawBar";
 import { DrawPanel } from "./area/DrawPanel";
+import { newSketch, outlineOf, type Sketch } from "./area/sketch";
 import { FirePicker } from "./fires/FirePicker";
 import { JobPage } from "./job/JobPage";
 import { type Bounds, MapView } from "./map/MapView";
@@ -15,10 +18,25 @@ import { fireName } from "./words";
 /** Where the user is. Drawing can be for a fire whose outline is missing or too large. */
 type Step =
   | { name: "pick"; returned: boolean }
-  | { name: "draw"; fire: Fire | null; dates: Dates }
-  | { name: "area"; fire: Fire | null; dates: Dates; drawn: Outline | null; windows: Windows | null };
+  | {
+      name: "draw";
+      fire: Fire | null;
+      dates: Dates;
+      sketch: Sketch;
+      /** What to zoom to first. */
+      focus: Geometry | null;
+    }
+  | {
+      name: "area";
+      fire: Fire | null;
+      dates: Dates;
+      /** The area of the user, and the drawing behind it, to go on with. */
+      drawn: { outline: Outline; sketch: Sketch } | null;
+      windows: Windows | null;
+    };
 
 const NO_FIRES: Fire[] = [];
+const MOVING_MS = 500; // zooming with the wheel stops the map many times in a row
 const NO_DATES: Dates = { start: "", end: "" };
 
 function datesOf(fire: FireProperties): Dates {
@@ -56,34 +74,59 @@ export function App() {
 function Choose({ step, setStep }: { step: Step; setStep: (step: Step) => void }) {
   const [view, setView] = useState<Bounds | null>(null);
   const [year, setYear] = useState<number | null>(null);
-  const [sketch, setSketch] = useState<number | null>(null);
+  const [pointer, setPointer] = useState<Position | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
 
   const fires = useApi<FireList>(
     step.name !== "area" && view ? { path: firesPath(view, year) } : null,
+    MOVING_MS,
   );
   const drawn = step.name === "area" ? step.drawn : null;
   const picked = step.name === "area" && !drawn ? step.fire : null;
   const precise = useApi<Fire>(picked && { path: `/fires/${String(picked.properties.id)}` });
-  const outline = (drawn ?? precise.data?.geometry ?? null) as Outline | null;
+  const outline = (drawn?.outline ?? precise.data?.geometry ?? null) as Outline | null;
 
   function pick(fire: Fire) {
+    setHovered(null);
     const dates = datesOf(fire.properties);
     if (fire.properties.has_outline) setStep({ name: "area", fire, dates, drawn: null, windows: null });
     else draw(fire, dates);
   }
 
   function draw(fire: Fire | null, dates: Dates) {
-    setSketch(null);
-    setStep({ name: "draw", fire, dates });
+    setPointer(null);
+    setHovered(null);
+    setStep({ name: "draw", fire, dates, sketch: newSketch("box"), focus: fire?.geometry ?? null });
+  }
+
+  function changeSketch(sketch: Sketch) {
+    if (step.name !== "draw") return;
+    if (sketch.closed) setPointer(null);
+    setStep({ ...step, sketch });
+  }
+
+  function confirmSketch() {
+    if (step.name !== "draw") return;
+    const shape = outlineOf(step.sketch);
+    if (shape?.type !== "Polygon") return;
+    const { fire, dates, sketch } = step;
+    setStep({ name: "area", fire, dates, drawn: { outline: shape, sketch }, windows: null });
   }
 
   function back() {
     setStep({ name: "pick", returned: true });
   }
 
+  const focus =
+    step.name === "draw"
+      ? step.focus
+      : step.name === "area"
+        ? (outline ?? step.fire?.geometry ?? null)
+        : null;
   const title = step.name !== "pick" && step.fire ? fireName(step.fire.properties) : null;
   return (
     <Sheet
+      step={step.name === "area" ? 2 : 1}
       panel={
         <>
           {step.name === "pick" && (
@@ -91,6 +134,8 @@ function Choose({ step, setStep }: { step: Step; setStep: (step: Step) => void }
               fires={fires}
               year={year}
               returned={step.returned}
+              hovered={hovered}
+              onHover={setHovered}
               onYear={setYear}
               onPick={pick}
               onDraw={() => {
@@ -99,7 +144,14 @@ function Choose({ step, setStep }: { step: Step; setStep: (step: Step) => void }
             />
           )}
           {step.name === "draw" && (
-            <DrawPanel title={title ?? "Draw the area"} km2={sketch} onCancel={back} />
+            <DrawPanel
+              title={title ?? "Draw the area"}
+              sketch={step.sketch}
+              pointer={pointer}
+              onSketch={changeSketch}
+              onUse={confirmSketch}
+              onCancel={back}
+            />
           )}
           {step.name === "area" && (
             <AreaPanel
@@ -116,7 +168,12 @@ function Choose({ step, setStep }: { step: Step; setStep: (step: Step) => void }
                 setStep({ ...step, windows });
               }}
               onDraw={() => {
-                draw(step.fire, step.dates);
+                if (!step.drawn) {
+                  draw(step.fire, step.dates);
+                  return;
+                }
+                const { fire, dates, drawn: before } = step;
+                setStep({ name: "draw", fire, dates, sketch: before.sketch, focus: null });
               }}
               onBack={back}
               onStarted={(id) => {
@@ -127,23 +184,25 @@ function Choose({ step, setStep }: { step: Step; setStep: (step: Step) => void }
         </>
       }
       map={
-        <MapView
-          fires={step.name === "area" ? NO_FIRES : (fires.latest?.features ?? NO_FIRES)}
-          outline={outline}
-          focus={step.name === "pick" ? null : (outline ?? step.fire?.geometry ?? null)}
-          drawing={step.name === "draw"}
-          onView={setView}
-          onPick={(id) => {
-            const fire = fires.latest?.features.find((f) => f.properties.id === id);
-            if (step.name === "pick" && fire) pick(fire);
-          }}
-          onSketch={setSketch}
-          onDrawn={(shape) => {
-            if (step.name === "draw") {
-              setStep({ name: "area", fire: step.fire, dates: step.dates, drawn: shape, windows: null });
-            }
-          }}
-        />
+        <>
+          <MapView
+            fires={step.name === "area" ? NO_FIRES : (fires.latest?.features ?? NO_FIRES)}
+            outline={outline}
+            focus={focus}
+            sketch={step.name === "draw" ? step.sketch : null}
+            pointer={pointer}
+            onSketch={changeSketch}
+            onPointer={setPointer}
+            hovered={hovered}
+            onHover={setHovered}
+            onView={setView}
+            onPick={(id) => {
+              const fire = fires.latest?.features.find((f) => f.properties.id === id);
+              if (step.name === "pick" && fire) pick(fire);
+            }}
+          />
+          {step.name === "draw" && <DrawBar sketch={step.sketch} onSketch={changeSketch} />}
+        </>
       }
     />
   );

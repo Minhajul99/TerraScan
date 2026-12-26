@@ -4,6 +4,7 @@ import type { Polygon } from "geojson";
 import { ApiError } from "./api/client";
 import type { AreaCheck, Fire } from "./api/types";
 import { App } from "./App";
+import type { Sketch } from "./area/sketch";
 import type { MapViewProps } from "./map/MapView";
 import { answer } from "./test/api";
 import { range } from "./words";
@@ -91,6 +92,19 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+/** Draw this shape on the map and confirm it. */
+function drawArea(shape: Polygon) {
+  const sketch: Sketch = {
+    tool: "corners",
+    corners: shape.coordinates[0]?.slice(0, -1) ?? [],
+    closed: true,
+  };
+  act(() => {
+    map.onSketch(sketch);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Use this area" }));
+}
+
 function open(answers: Record<string, unknown>) {
   const calls = answer(answers);
   render(<App />);
@@ -141,8 +155,8 @@ test("says what to do when there are no fires", async () => {
 });
 
 test("shows an error with a way to try again", async () => {
-  open({ "/fires": new ApiError("rate_limit", "Too many requests.") });
-  expect(await screen.findByRole("alert")).toHaveTextContent("Too many requests.");
+  open({ "/fires": new ApiError("too_slow", "This took too long.") });
+  expect(await screen.findByRole("alert")).toHaveTextContent("This took too long.");
   answer({ "/fires": fires([kingston]) });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: /Kingston/ })).toBeVisible();
@@ -227,10 +241,8 @@ test("offers to draw a part of a fire that is too large", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Kingston/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/larger than 500 km²/);
   fireEvent.click(screen.getByRole("button", { name: "Draw the area" }));
-  expect(map.drawing).toBe(true);
-  act(() => {
-    map.onDrawn(square);
-  });
+  expect(map.sketch).toMatchObject({ corners: [] });
+  drawArea(square);
   expect(screen.getByRole("heading", { level: 2, name: "Kingston" })).toBeVisible();
 });
 
@@ -249,17 +261,15 @@ test("warns when the sources disagree about the dates", async () => {
 test("a drawn area needs the start date before it is checked", async () => {
   const calls = open({ "/fires": fires([]), "/windows/suggest": checked });
   fireEvent.click(await screen.findByRole("button", { name: "Draw the area" }));
-  expect(map.drawing).toBe(true);
-  act(() => {
-    map.onSketch(120.4);
-  });
-  expect(screen.getByText(/120 km²/)).toBeVisible();
-  act(() => {
-    map.onDrawn(square);
-  });
+  expect(map.sketch).toMatchObject({ corners: [] });
+  expect(screen.getByRole("button", { name: "Use this area" })).toBeDisabled();
+  drawArea(square);
 
-  expect(map.drawing).toBe(false);
+  expect(map.sketch).toBeNull();
   expect(screen.getByRole("heading", { level: 2, name: "Your area" })).toBeVisible();
+  // The size does not wait for the date.
+  expect(screen.getByText("41.6 km²")).toBeVisible();
+  expect(screen.getByText("7.5 km")).toBeVisible();
   expect(screen.getByText(/enter the day the fire started/i)).toBeVisible();
   expect(calls.some((c) => c.method === "POST")).toBe(false);
 
@@ -272,17 +282,79 @@ test("a drawn area needs the start date before it is checked", async () => {
   });
 });
 
-test("says at once that a drawn area is too large, without asking the API", async () => {
+test("does not take a drawing that is too large or crosses itself", async () => {
   const calls = open({ "/fires": fires([]) });
   fireEvent.click(await screen.findByRole("button", { name: "Draw the area" }));
-  act(() => {
-    map.onDrawn(huge);
-  });
-  fireEvent.change(screen.getByLabelText("Fire started"), { target: { value: "2024-07-01" } });
+  const use = screen.getByRole("button", { name: "Use this area" });
+  const draw = (corners: Sketch["corners"]) => {
+    act(() => {
+      map.onSketch({ tool: "corners", corners, closed: true });
+    });
+  };
+  draw(huge.coordinates[0]?.slice(0, -1) ?? []);
   expect(screen.getByRole("alert")).toHaveTextContent(/at most 500 km²/);
+  expect(use).toBeDisabled();
+  draw([[-53, 47], [-52.9, 47.1], [-52.9, 47], [-53, 47.1]]);
+  expect(screen.getByText(/lines cross/)).toBeVisible();
+  expect(use).toBeDisabled();
   expect(calls.some((c) => c.method === "POST")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Draw it again" }));
-  expect(map.drawing).toBe(true);
+});
+
+test("the user can correct a drawing, and go back to it later", async () => {
+  open({ "/fires": fires([]) });
+  fireEvent.click(await screen.findByRole("button", { name: "Draw the area" }));
+  expect(screen.getByRole("radio", { name: /Box/ })).toBeChecked();
+  expect(screen.getByText(/Click one corner/)).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: /Free shape/ }));
+  expect(map.sketch).toMatchObject({ tool: "corners", corners: [] });
+  const corners = [[-53.2, 47.7], [-53.1, 47.7], [-53.1, 47.8]];
+  act(() => {
+    map.onSketch({ tool: "corners", corners, closed: false });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(map.sketch?.corners).toHaveLength(2);
+  act(() => {
+    map.onSketch({ tool: "corners", corners, closed: false });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  expect(screen.getByText(/Drag a corner/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Use this area" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change the area" }));
+  expect(map.sketch).toEqual({ tool: "corners", corners, closed: true });
+  expect(map.focus).toBeNull(); // the user is there already
+  fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+  expect(map.sketch?.corners).toEqual([]);
+});
+
+test("offers the dates of a known fire at the place that was drawn", async () => {
+  const old = fire(9, { name: "Old fire", start_date: "2003-07-01", year: 2003 });
+  open({ "/fires": fires([old, kingston]), "/windows/suggest": checked });
+  fireEvent.click(await screen.findByRole("button", { name: "Draw the area" }));
+  drawArea(square);
+  const here = within(await screen.findByRole("region", { name: "Known fires here" }));
+  expect(here.queryByRole("button", { name: /Old fire/ })).not.toBeInTheDocument();
+  fireEvent.click(here.getByRole("button", { name: /Kingston/ }));
+  expect(screen.getByLabelText("Fire started")).toHaveValue("2025-08-03");
+  expect(screen.getByLabelText("Fire ended")).toHaveValue("2025-08-24");
+  expect(here.getByRole("button", { name: /Kingston.*dates are used/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(await screen.findByText("41.7 km²")).toBeVisible();
+});
+
+test("the list and the map light up the same fire", async () => {
+  open({ "/fires": fires([kingston, ragged]) });
+  const item = await screen.findByRole("button", { name: /Kingston/ });
+  fireEvent.mouseEnter(item);
+  expect(map.hovered).toBe(684);
+  fireEvent.mouseLeave(item);
+  expect(map.hovered).toBeNull();
+  act(() => {
+    map.onHover(221);
+  });
+  expect(screen.getByRole("button", { name: /Ragged/ })).toHaveClass("hot");
+  expect(item).not.toHaveClass("hot");
 });
 
 test("a fire without an outline has to be drawn, and keeps its name and date", async () => {
@@ -290,11 +362,9 @@ test("a fire without an outline has to be drawn, and keeps its name and date", a
   const item = await screen.findByRole("button", { name: /Ragged Harbour/ });
   expect(item).toHaveTextContent(/no outline/);
   fireEvent.click(item);
-  expect(map.drawing).toBe(true);
+  expect(map.sketch).toMatchObject({ corners: [] });
   expect(map.focus).toEqual(ragged.geometry);
-  act(() => {
-    map.onDrawn(square);
-  });
+  drawArea(square);
   expect(screen.getByRole("heading", { level: 2, name: "Ragged Harbour" })).toBeVisible();
   expect(screen.getByLabelText("Fire started")).toHaveValue("2025-08-03");
   expect(await screen.findByText(/41\.7 km²/)).toBeVisible();
@@ -314,7 +384,7 @@ test("goes back to the list", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Kingston/ }));
   await screen.findByText(/41\.7 km²/);
   fireEvent.click(screen.getByRole("button", { name: "Choose another fire" }));
-  expect(within(screen.getByRole("list")).getByRole("button", { name: /Kingston/ })).toBeVisible();
+  expect(within(screen.getByRole("list", { name: "Fires" })).getByRole("button", { name: /Kingston/ })).toBeVisible();
   expect(map.outline).toBeNull();
 });
 
@@ -498,4 +568,71 @@ test("the credits name every licence and say who sees the visitor", () => {
   ]) {
     expect(page).toHaveTextContent(text);
   }
+});
+
+test("asks for the fires once, when the map has stopped moving", async () => {
+  const calls = open({ "/fires": fires([kingston]) });
+  await screen.findByRole("button", { name: /Kingston/ });
+  calls.length = 0;
+  jest.useFakeTimers();
+  for (const west of [-56, -55, -54]) {
+    act(() => {
+      map.onView([west, 47, -53, 48]);
+    });
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+  }
+  expect(calls).toEqual([]);
+  await act(() => jest.advanceTimersByTimeAsync(1000));
+  expect(calls.map(({ path }) => path)).toEqual(["/fires?bbox=-54%2C47%2C-53%2C48"]);
+  jest.useRealTimers();
+});
+
+test("waits and asks again by itself after too many requests", async () => {
+  let busy = false;
+  const calls = open({
+    "/fires": () => (busy ? new ApiError("rate_limit", "Too many requests.") : fires([kingston])),
+  });
+  await screen.findByRole("button", { name: /Kingston/ });
+  busy = true;
+  calls.length = 0;
+  jest.useFakeTimers();
+  act(() => {
+    map.onView([-54, 47, -53, 48]);
+  });
+  await act(() => jest.advanceTimersByTimeAsync(1000));
+  expect(calls).toHaveLength(1);
+  // The last list stays, without an alarm.
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Kingston/ })).toBeVisible();
+  busy = false;
+  await act(() => jest.advanceTimersByTimeAsync(6000));
+  expect(calls).toHaveLength(2);
+  expect(screen.getByRole("list", { name: "Fires" })).toHaveAttribute("aria-busy", "false");
+  jest.useRealTimers();
+});
+
+test("the header tells the step", async () => {
+  open({ "/fires": fires([listed]), "/fires/684": kingston, "/windows/suggest": checked });
+  const current = () =>
+    within(screen.getByRole("list", { name: "Steps" }))
+      .getAllByRole("listitem")
+      .find((item) => item.getAttribute("aria-current") === "step");
+  expect(current()).toHaveTextContent("Choose a fire");
+  fireEvent.click(await screen.findByRole("button", { name: /Kingston/ }));
+  expect(current()).toHaveTextContent("Check the dates");
+  expect(await screen.findByText("41.7 km²")).toBeVisible();
+});
+
+test("explains how it works, with the words of the results", () => {
+  answer({});
+  render(<App />);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "How it works" }));
+  const help = within(screen.getByRole("dialog", { name: "How it works" }));
+  expect(help.getByText("High severity")).toBeVisible();
+  expect(help.getByText(/do not replace an official/)).toBeVisible();
+  fireEvent.click(screen.getByRole("dialog"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
