@@ -144,9 +144,10 @@ def finish(live: Any, job: str, radar: bool = True) -> None:
         db.execute(
             text(
                 "INSERT INTO results (job_id, severity_path, radar_path, best_path, source_path, "
-                "before_path, after_path) "
+                "before_path, after_path, forest_path) "
                 "VALUES (:job, 'jobs/x/severity.tif', :radar, 'jobs/x/best.tif', "
-                "'jobs/x/source.tif', 'jobs/x/before.tif', 'jobs/x/after.tif')"
+                "'jobs/x/source.tif', 'jobs/x/before.tif', 'jobs/x/after.tif', "
+                "'jobs/x/forest.tif')"
             ),
             values,
         )
@@ -154,6 +155,13 @@ def finish(live: Any, job: str, radar: bool = True) -> None:
             text(
                 "INSERT INTO severity_stats (job_id, class, area_km2, uncertain_km2) "
                 "SELECT :job, c, c * 1.5, 0.25 FROM generate_series(1, 5) c"
+            ),
+            values,
+        )
+        db.execute(
+            text(
+                "INSERT INTO land_stats (job_id, land, class, area_km2, uncertain_km2) VALUES "
+                "(:job, 10, 1, 1.5, 0), (:job, 10, 4, 1, 0.25), (:job, 50, 2, 3, 0)"
             ),
             values,
         )
@@ -167,14 +175,15 @@ def store_results(live: Any, tiles: list[str], computed: str = "now()", **change
         "post_end": date(2025, 9, 19),
         "version": PIPELINE_VERSION,
         "photo": "p",
+        "land": "l",
         "computed": datetime.now(UTC) if computed == "now()" else datetime.fromisoformat(computed),
     } | changes
     query = text(
         "INSERT INTO tile_results (tile_id, pre_start, pre_end, post_start, post_end, sensors, "
         "sev_model_version, sar_model_version, pipeline_version, severity_path, radar_path, "
-        "best_path, source_path, before_path, after_path, computed_at) VALUES (:tile, :pre_start, "
-        ":pre_end, :post_start, :post_end, ARRAY['s1', 's2'], 'sev-1', 'sar-1', :version, 's', "
-        "'r', 'b', 'o', :photo, :photo, :computed)"
+        "best_path, source_path, before_path, after_path, land_path, computed_at) VALUES (:tile, "
+        ":pre_start, :pre_end, :post_start, :post_end, ARRAY['s1', 's2'], 'sev-1', "
+        "'sar-1', :version, 's', 'r', 'b', 'o', :photo, :photo, :land, :computed)"
     )
     with live.admin.begin() as db:
         for tile in tiles:
@@ -215,6 +224,13 @@ def test_only_settled_results_of_the_same_inputs_are_used_again(live: Any, api: 
 def test_results_without_photos_are_made_again(live: Any, api: TestClient) -> None:
     first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     store_results(live, [t["tile_id"] for t in first["tiles"]], photo=None)
+    second = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    assert second["tiles_done"] == 0
+
+
+def test_results_without_the_kind_of_land_are_made_again(live: Any, api: TestClient) -> None:
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    store_results(live, [t["tile_id"] for t in first["tiles"]], land=None)
     second = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     assert second["tiles_done"] == 0
 
@@ -315,6 +331,17 @@ def test_result_only_after_the_job_is_finished(live: Any, api: TestClient) -> No
     assert (result["s1_newest"], result["s2_newest"]) == ("2025-09-18", "2025-09-12")
     assert (result["sev_model_version"], result["pipeline_version"]) == ("sev-1", PIPELINE_VERSION)
     assert result["disclaimer"] == DISCLAIMER
+    # The most burned kind of land comes first. Unburned ground does not count for that.
+    land = [
+        (kind["label"], [(c["severity_class"], c["area_km2"]) for c in kind["classes"]])
+        for kind in result["land"]
+    ]
+    assert land == [("Built-up land", [(2, 3.0)]), ("Forest", [(1, 1.5), (4, 1.0)])]
+    assert result["land_is_later"] is False
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE jobs SET fire_start = '2021-07-01'"))
+    older = api.get(f"{API}/jobs/{job}/severity", headers=ALICE).json()
+    assert older["land_is_later"] is True  # the map of 2021 can already miss the burned forest
 
 
 def test_a_failed_job_does_not_show_our_error(live: Any, api: TestClient) -> None:
@@ -388,6 +415,7 @@ def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> N
     layers = api.get(f"{API}/jobs/{job}/layers", headers=ALICE).json()
     assert [(layer["name"], len(layer["legend"])) for layer in layers["layers"]] == [
         ("best", 5),
+        ("forest", 5),
         ("severity", 4),
         ("radar", 2),
         ("source", 2),

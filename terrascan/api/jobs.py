@@ -4,6 +4,7 @@ import logging
 import uuid
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from itertools import groupby
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -21,9 +22,17 @@ from terrascan.api.db import Db
 from terrascan.api.errors import ApiError
 from terrascan.api.settings import ApiSettings
 from terrascan.api.windows import DateWindow, check_windows, seasons_differ, today_utc
-from terrascan.api.wording import CLASS_LABELS, DISCLAIMER
-from terrascan.db.cache import has_photos, same_inputs, settled
-from terrascan.db.models import Area, Job, JobTile, ModelVersion, SeverityStat, TileResult
+from terrascan.api.wording import CLASS_LABELS, DISCLAIMER, LAND_LABELS
+from terrascan.db.cache import has_land, has_photos, same_inputs, settled
+from terrascan.db.models import (
+    Area,
+    Job,
+    JobTile,
+    LandStat,
+    ModelVersion,
+    SeverityStat,
+    TileResult,
+)
 from terrascan.grid.tiling import TileId, tile_bounds, tiles_covering
 from terrascan.logs import job_context
 from terrascan.pipeline.version import PIPELINE_VERSION
@@ -271,7 +280,11 @@ def start_job(
         cached = set(
             db.scalars(
                 select(TileResult.tile_id).where(
-                    TileResult.tile_id.in_(names), same_inputs(job), settled(), has_photos()
+                    TileResult.tile_id.in_(names),
+                    same_inputs(job),
+                    settled(),
+                    has_photos(),
+                    has_land(),
                 )
             )
         )
@@ -295,6 +308,10 @@ def get_job(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> JobOut:
         return describe(db, owned_job(db, job_id, user))
 
 
+UNBURNED = 1
+LAND_YEAR = 2021  # of the WorldCover map
+
+
 class ClassArea(BaseModel):
     severity_class: int
     label: str
@@ -302,8 +319,16 @@ class ClassArea(BaseModel):
     uncertain_km2: float  # the model was less than 50% sure, not part of area_km2
 
 
+class LandArea(BaseModel):
+    land: int  # WorldCover class
+    label: str
+    classes: list[ClassArea]
+
+
 class SeverityOut(BaseModel):
     classes: list[ClassArea]
+    land: list[LandArea]  # most burned first, empty for a result from before ADR 0031
+    land_is_later: bool  # the land map is not older than the fire, so burned forest can be missing
     s1_newest: date | None
     s2_newest: date | None
     sev_model_version: str | None
@@ -322,9 +347,22 @@ def ready_job(db: Session, job_id: uuid.UUID, user: CurrentUser) -> Job:
     return job
 
 
+def _area(row: SeverityStat | LandStat) -> ClassArea:
+    return ClassArea(
+        severity_class=row.severity_class,
+        label=CLASS_LABELS[row.severity_class],
+        area_km2=row.area_km2,
+        uncertain_km2=row.uncertain_km2,
+    )
+
+
+def _burned(areas: list[ClassArea]) -> float:
+    return sum(a.area_km2 for a in areas if a.severity_class != UNBURNED)
+
+
 @router.get("/jobs/{job_id}/severity")
 def get_severity(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> SeverityOut:
-    """Area per class of the best-available layer."""
+    """Area per class of the best-available layer, also for each kind of land."""
     with sessions() as db:
         job = ready_job(db, job_id, user)
         stats = db.scalars(
@@ -332,16 +370,19 @@ def get_severity(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> SeverityOut
             .where(SeverityStat.job_id == job.id)
             .order_by(SeverityStat.severity_class)
         ).all()
+        land = db.scalars(
+            select(LandStat)
+            .where(LandStat.job_id == job.id)
+            .order_by(LandStat.land, LandStat.severity_class)
+        ).all()
+    kinds = {kind: [_area(s) for s in rows] for kind, rows in groupby(land, lambda s: s.land)}
     return SeverityOut(
-        classes=[
-            ClassArea(
-                severity_class=s.severity_class,
-                label=CLASS_LABELS[s.severity_class],
-                area_km2=s.area_km2,
-                uncertain_km2=s.uncertain_km2,
-            )
-            for s in stats
+        classes=[_area(s) for s in stats],
+        land=[
+            LandArea(land=kind, label=LAND_LABELS[kind], classes=areas)
+            for kind, areas in sorted(kinds.items(), key=lambda item: -_burned(item[1]))
         ],
+        land_is_later=job.fire_start is not None and job.fire_start.year <= LAND_YEAR,
         s1_newest=job.s1_newest,
         s2_newest=job.s2_newest,
         sev_model_version=job.sev_model_version,
