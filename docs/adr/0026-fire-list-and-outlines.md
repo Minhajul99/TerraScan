@@ -26,7 +26,7 @@
 
 - The list shows the fires in the map view, the largest first. A fire without an outline, or over 500 km², is drawn by the user and keeps its name and dates.
 - `/windows/suggest` checks the area and region, so the rules live in one place. The app itself only measures the size, to show it while drawing and to refuse areas that are clearly too large.
-- Drawing uses `terra-draw` with its MapLibre adapter.
+- Drawing uses `terra-draw` with its MapLibre adapter. Changed by [ADR 0029](0029-drawing-and-map-notes.md).
 - Only the ids of fires go to the map. Names are shown by React, which escapes them.
 
 ## Measured
