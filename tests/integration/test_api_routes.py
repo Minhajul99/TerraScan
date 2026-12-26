@@ -741,6 +741,7 @@ def test_start_recovery_and_read_the_series(live: Any, api: TestClient) -> None:
     assert {t["year"] for t in new["tiles"]} == {2026}
     again = api.post(url, json={"years": [2026]}, headers=ALICE)
     assert (again.status_code, again.json()["id"]) == (200, new["id"])
+    assert api.get(url, headers=ALICE).json()["maps"] == []
 
     waiting = api.get(url, headers=ALICE).json()
     assert (waiting["status"], waiting["years"], waiting["series"]) == ("queued", [2026], [])
@@ -771,6 +772,101 @@ def test_start_recovery_and_read_the_series(live: Any, api: TestClient) -> None:
         assert code(answer) == (404, "not_found")
 
 
+def test_recovery_maps_are_drawn_for_the_owner(
+    live: Any, api: TestClient, titiler: FakeTiTiler
+) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    url = f"{API}/jobs/{job}/recovery"
+    recovery = api.post(url, json={"years": [2026]}, headers=ALICE).json()["id"]
+    with live.admin.begin() as db:
+        db.execute(
+            text("INSERT INTO recovery_maps VALUES (:j, 2026, 'jobs/r/recovery-2026.tif')"),
+            {"j": recovery},
+        )
+    found = api.get(url, headers=ALICE).json()
+    template = f"{API}/jobs/{recovery}/recovery/2026/tiles/{{z}}/{{x}}/{{y}}"
+    assert found["maps"] == [{"year": 2026, "tiles": template}]
+    assert [entry["value"] for entry in found["legend"]] == [1, 2, 3, 4]
+
+    tile = template.format(z=9, x=180, y=177)
+    assert api.get(tile, headers=ALICE).status_code == 200
+    asked = titiler.asked[-1].url.params
+    assert asked["url"] == "file:///data/jobs/r/recovery-2026.tif"
+    assert api.get(tile, headers=BOB).status_code == 404
+    assert api.get(tile.replace("2026", "2025"), headers=ALICE).status_code == 404
+    assert api.get(tile.replace("2026", "x"), headers=ALICE).status_code == 422
+
+
+def test_stopping_a_job(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    url = f"{API}/jobs/{job['id']}/cancel"
+    assert code(api.post(url, headers=BOB)) == (404, "not_found")
+    with live.worker.begin() as db:
+        held = queue.claim_tiles(db, "w", 2)
+    stopped = api.post(url, headers=ALICE)
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "cancelled"
+    assert stopped.json()["finished_at"] is not None
+    assert {t["status"] for t in stopped.json()["tiles"]} == {"waiting"}
+    with live.worker.begin() as db:
+        assert queue.claim_tiles(db, "w", 100) == []
+        assert queue.claim_merge(db) is None
+        assert queue.fail_tile(db, held[0], "w", "late") is None
+        assert queue.cancelled(db, [uuid.UUID(job["id"])]) == {uuid.UUID(job["id"])}
+    # It ends the live view, and makes room for another job.
+    with api.stream("GET", f"{API}/jobs/{job['id']}/events", headers=ALICE) as events:
+        assert "cancelled" in events.read().decode()
+    assert api.post(url, headers=ALICE).json() == stopped.json()
+
+
+def test_a_finished_job_cannot_be_stopped(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    before = api.get(f"{API}/jobs/{job}", headers=ALICE).json()
+    assert api.post(f"{API}/jobs/{job}/cancel", headers=ALICE).json() == before
+
+
+def test_recovery_goes_on_where_it_was_stopped(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    url = f"{API}/jobs/{job}/recovery"
+    first = api.post(url, json={"years": [2026]}, headers=ALICE).json()
+    stats = '{"newest": null, "groups": {}, "nbr": null}'
+    done, old = (first["tiles"][n]["tile_id"] for n in (0, 1))
+    with live.admin.begin() as db:
+        query = text(
+            "UPDATE job_tiles SET status = 'done', stats = CAST(:s AS jsonb) "
+            "WHERE job_id = :j AND tile_id = :t"
+        )
+        db.execute(query, {"s": stats, "j": first["id"], "t": done})
+        # From before there were maps, so it has to be done again.
+        db.execute(query, {"s": '{"newest": null, "groups": {}}', "j": first["id"], "t": old})
+    api.post(f"{API}/jobs/{first['id']}/cancel", headers=ALICE)
+
+    second = api.post(url, json={"years": [2026]}, headers=ALICE)
+    assert second.status_code == 202
+    assert second.json()["id"] != first["id"]
+    ready = [t["tile_id"] for t in second.json()["tiles"] if t["status"] == "done"]
+    assert ready == [done]
+
+
+def test_a_recovery_without_maps_can_be_started_again(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    url = f"{API}/jobs/{job}/recovery"
+    old = api.post(url, json={"years": [2026]}, headers=ALICE).json()["id"]
+    with live.admin.begin() as db:
+        db.execute(
+            text(
+                "UPDATE job_tiles SET status = 'done', stats = '{\"groups\": {}}' WHERE job_id = :j"
+            ),
+            {"j": old},
+        )
+        db.execute(text("UPDATE jobs SET status = 'succeeded' WHERE id = :j"), {"j": old})
+    assert api.post(url, json={"years": [2026]}, headers=ALICE).json()["id"] != old
+
+
 def test_recovery_counts_towards_the_limits(live: Any, make_app: Callable[..., FastAPI]) -> None:
     with TestClient(make_app(TERRASCAN_USER_JOBS_PER_DAY=1)) as api:
         job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
@@ -789,13 +885,15 @@ def foreign(live: Any, api: TestClient) -> dict[str, str]:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     finish(live, job["id"])
     keep_images(live, job["tiles"][0]["tile_id"])
+    with live.admin.begin() as db:
+        db.execute(text("INSERT INTO recovery_maps VALUES (:j, 2026, 'x.tif')"), {"j": job["id"]})
     BODIES[f"{API}/jobs/{{job_id}}/explain"]["tile_id"] = job["tiles"][0]["tile_id"]
     return {"job_id": job["id"], "area_id": area["id"]}
 
 
 # For routes that need a body. Every job has the same tiles.
 BODIES: dict[str, dict[str, Any]] = {f"{API}/jobs/{{job_id}}/explain": {"class_id": 4}}
-FILL = {"layer": "best", "z": "1", "x": "0", "y": "0", "fire_id": "1"}
+FILL = {"layer": "best", "year": "2026", "z": "1", "x": "0", "y": "0", "fire_id": "1"}
 # The same for every signed-in user, so there is no owner to check. Never add a user's data.
 SHARED = {f"{API}/fires/{{fire_id}}"}
 
