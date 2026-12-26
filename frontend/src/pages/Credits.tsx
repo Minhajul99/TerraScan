@@ -57,6 +57,14 @@ export function Credits() {
           <Out to="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</Out>, so not
           for commercial use. The images are from 2024 and do not show later fires.
         </Source>
+        <Source name="Hills in 3D">
+          <Out to="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">
+            Terrain Tiles
+          </Out>{" "}
+          by Mapzen, from the open data programme of Amazon Web Services. Canada terrain data
+          contains information licensed under the Open Government Licence – Canada. Hills are drawn
+          twice as high as they are.
+        </Source>
         <Source name="Typeface">
           National Park, under the <Out to="https://openfontlicense.org">SIL Open Font License</Out>.
         </Source>
@@ -71,6 +79,10 @@ export function Credits() {
         <li>
           The satellite background comes straight from EOX IT Services in Austria. Their server sees
           the same, but only while you choose that background.
+        </li>
+        <li>
+          The heights for the 3D map come straight from Amazon Web Services in the United States.
+          Their server sees the same, but only while the map is in 3D or tilted.
         </li>
         <li>
           TerraScan keeps the areas that you analyse, their dates and their results. Only you can
