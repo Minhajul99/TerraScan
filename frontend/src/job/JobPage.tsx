@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { Problem } from "../api/Problem";
+import { isFinished } from "../api/stream";
 import type { Assets, Explanation, Job, LayerList, Severity } from "../api/types";
 import { useApi } from "../api/useApi";
 import { useJob } from "../api/useJob";
@@ -9,6 +10,7 @@ import { boundsOf } from "../map/bounds";
 import { MapView } from "../map/MapView";
 import type { Square } from "../map/resultLayers";
 import { Facts } from "../Facts";
+import { goToJob } from "../route";
 import { Sheet } from "../Sheet";
 import { StepHeading } from "../StepHeading";
 import { TermTip } from "../Tip";
@@ -24,7 +26,9 @@ import { MapKey } from "./MapKey";
 import { Progress } from "./Progress";
 import { PropertyCard } from "./PropertyCard";
 import { RecoveryPanel } from "./RecoveryPanel";
+import { Stopped } from "./Stopped";
 import { Summary } from "./Summary";
+import { squaresOfSummers, useRecovery, useSummers } from "./useRecovery";
 
 type Tab = "area" | "assets" | "recovery" | "explain";
 
@@ -51,12 +55,27 @@ export function JobPage({ id, title, onBack }: Props) {
   const severity = useApi<Severity>(ready ? { path: `/jobs/${id}/severity` } : null);
   const assets = useApi<Assets>(ready ? { path: `/jobs/${id}/assets` } : null);
   const explaining = useSend<Explanation>();
+  const again = useSend<Job>((next) => {
+    goToJob(next.id, title);
+  });
+  const [recoveryWanted, setRecoveryWanted] = useState(false);
+  const recovering = useRecovery(id, ready && recoveryWanted);
 
   const colours = useMemo(() => coloursOf(layers.data), [layers.data]);
-  const layerOf = (name: string) => layers.data?.layers.find((layer) => layer.name === name);
-  // The pink of an explanation is easier to read on the photo than on the severity colours.
-  const shown =
-    layerOf(chosen ?? (tab === "explain" ? "after" : "best")) ?? layers.data?.layers[0];
+  const summers = useSummers(recovering.recovery, layers.data?.layers[0]);
+  const all = useMemo(() => [...(layers.data?.layers ?? []), ...summers], [layers.data, summers]);
+  const layerOf = (name: string | undefined) => all.find((layer) => layer.name === name);
+  const usual = {
+    area: "best",
+    assets: "best",
+    recovery: summers.at(-1)?.name,
+    // The pink of an explanation is easier to read on the photo than on the severity colours.
+    explain: "after",
+  }[tab];
+  // The squares of a running recovery need a map without a result under them.
+  const progress =
+    tab === "recovery" && recovering.running && chosen === null ? recovering.followed.job : undefined;
+  const shown = progress ? undefined : (layerOf(chosen ?? usual) ?? all[0]);
   const photo = layerOf("before");
   const comparable = photo !== undefined && shown?.name !== "before";
   // The photos cover whole squares, which reach further than the burned area.
@@ -72,11 +91,26 @@ export function JobPage({ id, title, onBack }: Props) {
     [comparing, comparable, photo, bounds],
   );
   const squares = useMemo(
-    () => (job ? squaresOf(job, ready, tab === "explain" ? asked.tile : undefined) : undefined),
-    [job, ready, tab, asked.tile],
+    () =>
+      progress
+        ? squaresOfSummers(progress)
+        : job && squaresOf(job, ready, tab === "explain" ? asked.tile : undefined),
+    [job, ready, tab, asked.tile, progress],
+  );
+  const summer = summers.find((layer) => layer === shown);
+  const clickable = useMemo(
+    () => [...(summer ? [summer] : []), ...(layers.data?.layers ?? [])],
+    [summer, layers.data],
   );
 
-  const marked = marking && tab !== "explain" ? (assets.data?.assets ?? null) : null;
+  const marked = marking && tab !== "explain" && !progress ? (assets.data?.assets ?? null) : null;
+
+  function openTab(next: Tab) {
+    // The recovery has layers of its own, and leaving it goes back to the burn.
+    if (next !== tab && (next === "recovery" || tab === "recovery")) setChosen(null);
+    if (next === "recovery") setRecoveryWanted(true);
+    setTab(next);
+  }
 
   const tabs: { name: Tab; title: string }[] = [
     { name: "area", title: "Severity" },
@@ -86,7 +120,7 @@ export function JobPage({ id, title, onBack }: Props) {
   if (job?.sev_model_version) tabs.push({ name: "explain", title: "Reasons" });
 
   const panel = (
-    <section aria-labelledby="job">
+    <section aria-labelledby="job" className="job">
       <StepHeading id="job" focus onBack={onBack}>
         {title}
       </StepHeading>
@@ -102,13 +136,16 @@ export function JobPage({ id, title, onBack }: Props) {
           <p>{job.message}</p>
         </div>
       )}
-      {job && !ready && job.status !== "failed" && (
-        <>
-          <Progress job={job} />
-          <p className="hint">
-            This takes a few minutes. You can close the page and open the same address later.
-          </p>
-        </>
+      {job && !isFinished(job.status) && <Progress job={job} />}
+      {job?.status === "cancelled" && (
+        <Stopped
+          job={job}
+          sender={again}
+          onGoOn={() => {
+            const { geometry, fire_start, pre, post, sensors } = job;
+            again.send({ path: "/jobs", body: { geometry, fire_start, pre, post, sensors } });
+          }}
+        />
       )}
       {job && ready && (
         <>
@@ -145,7 +182,7 @@ export function JobPage({ id, title, onBack }: Props) {
               of year.
             </p>
           )}
-          <Tabs label="Results" tabs={tabs} open={tab} onOpen={setTab}>
+          <Tabs label="Results" tabs={tabs} open={tab} onOpen={openTab}>
             {tab === "area" && (
               <>
                 {severity.error && <Problem error={severity.error} retry={severity.retry} />}
@@ -160,7 +197,15 @@ export function JobPage({ id, title, onBack }: Props) {
                 {assets.data && <AffectedAssets found={assets.data} />}
               </>
             )}
-            {tab === "recovery" && <RecoveryPanel jobId={id} colours={colours} />}
+            {tab === "recovery" && (
+              <RecoveryPanel
+                state={recovering}
+                colours={colours}
+                summers={summers}
+                shown={shown?.name}
+                onShow={setChosen}
+              />
+            )}
             {tab === "explain" && (
               <ExplainPanel
                 tiles={job.tiles.filter(({ status }) => status === "done")}
@@ -199,8 +244,8 @@ export function JobPage({ id, title, onBack }: Props) {
               if (tab === "explain") setAsked({ ...asked, tile });
             }}
             describe={
-              layers.data && tab !== "explain"
-                ? (place) => <Here place={place} layers={layers.data?.layers ?? []} />
+              layers.data && tab !== "explain" && !progress
+                ? (place) => <Here place={place} layers={clickable} />
                 : null
             }
             assets={marked}
@@ -209,7 +254,7 @@ export function JobPage({ id, title, onBack }: Props) {
           {layers.error && <Problem error={layers.error} retry={layers.retry} />}
           {layers.data && shown && (
             <MapKey
-              layers={layers.data.layers}
+              layers={all}
               shown={shown}
               marked={(marked?.features.length ?? 0) > 0}
               onShow={setChosen}

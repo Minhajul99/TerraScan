@@ -36,6 +36,7 @@ const done: Job = {
   job_type: "severity",
   status: "succeeded",
   geometry: { type: "Polygon", coordinates: [outline] },
+  fire_start: "2025-08-03",
   pre: null,
   post: null,
   sensors: ["s1", "s2"],
@@ -155,11 +156,47 @@ test("shows how far the job is, on the page and on the map", async () => {
   };
   // The stream ends without a result, and the job is still running when it is asked.
   open([running], { [`/jobs/${ID}`]: running });
-  expect(await screen.findByText("1 of 2 squares are ready.")).toBeVisible();
+  expect(await screen.findByText("1 of 2 squares is finished")).toBeVisible();
   expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
   expect(map.squares).toEqual(running.tiles);
   expect(map.picture).toBeNull();
   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+});
+
+test("stops a running job, and goes on from there", async () => {
+  const running: Job = { ...done, status: "running", tiles_done: 1, tiles: [tile("a", "done"), tile("b", "running")] };
+  const stopped: Job = { ...running, status: "cancelled", tiles: [tile("a", "done"), tile("b", "waiting")] };
+  let now = running;
+  const { calls } = open([], {
+    [`/jobs/${ID}/events`]: () => events(now),
+    [`/jobs/${ID}`]: () => now,
+    [`POST /jobs/${ID}/cancel`]: () => (now = stopped),
+    "POST /jobs": { ...done, id: "3f2b8c1e-0000-4000-8000-00000000beef" },
+  });
+  jest.useFakeTimers();
+  try {
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    fireEvent.click(stop);
+    expect(await screen.findByRole("button", { name: "Stopping…" })).toBeDisabled();
+    await act(() => jest.advanceTimersByTimeAsync(6000));
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(await screen.findByText("You stopped this analysis")).toBeVisible();
+  expect(screen.getByText(/1 of 2 squares were ready/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Stop/ })).not.toBeInTheDocument();
+  expect(map.squares).toEqual(stopped.tiles);
+  fireEvent.click(screen.getByRole("button", { name: "Go on" }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe("#job=3f2b8c1e-0000-4000-8000-00000000beef");
+  });
+  expect(calls.find(({ method, path }) => method === "POST" && path === "/jobs")?.body).toEqual({
+    geometry: done.geometry,
+    fire_start: "2025-08-03",
+    pre: null,
+    post: null,
+    sensors: ["s1", "s2"],
+  });
 });
 
 test("shows the area of each class, with the disclaimer and where it comes from", async () => {
@@ -364,6 +401,8 @@ const recovery: Recovery = {
     recovery_index: year === 2024 ? 0.41 : null,
     valid_fraction: 0.973,
   })),
+  maps: [2024, 2025].map((year) => ({ year, tiles: `/api/v1/r/${String(year)}/{z}/{x}/{y}` })),
+  legend: [{ value: 1, label: "Hardly any green", colour: "#8a5a44" }],
 };
 
 test("starts the recovery and shows it when it is ready", async () => {
@@ -398,6 +437,101 @@ test("follows a recovery that is still running, then asks for its numbers", asyn
   });
   await openTab("Recovery");
   expect(await screen.findByText("Show the numbers")).toBeVisible();
+});
+
+test("shows a running recovery on the map, square by square", async () => {
+  const summer = (tile_id: string, year: number, status: Job["tiles"][number]["status"]) => ({
+    ...tile(tile_id, status),
+    year,
+  });
+  const running: Job = {
+    ...done,
+    id: recovery.job_id,
+    job_type: "recovery",
+    status: "running",
+    tiles_total: 10,
+    tiles_done: 4,
+    tiles_failed: 1,
+    tiles: [
+      summer("a", 2024, "done"),
+      summer("a", 2025, "done"),
+      summer("b", 2024, "done"),
+      summer("b", 2025, "waiting"),
+      summer("c", 2024, "running"),
+      summer("c", 2025, "waiting"),
+      summer("d", 2024, "waiting"),
+      summer("d", 2025, "waiting"),
+      summer("e", 2024, "failed"),
+      summer("e", 2025, "done"),
+    ],
+  };
+  const { calls } = open([done], {
+    [`/jobs/${ID}/recovery`]: { ...recovery, status: "running", series: [], maps: [] },
+    [`/jobs/${recovery.job_id}/events`]: events(running),
+    [`/jobs/${recovery.job_id}`]: running,
+    [`POST /jobs/${recovery.job_id}/cancel`]: { ...running, status: "cancelled" },
+  });
+  await openTab("Recovery");
+  expect(await screen.findByText("5 of 10 squares are finished")).toBeVisible();
+  expect(map.squares?.map(({ tile_id, status }) => [tile_id, status])).toEqual([
+    ["a", "done"],
+    ["b", "part"],
+    ["c", "running"],
+    ["d", "waiting"],
+    ["e", "failed"],
+  ]);
+  // No result lies under them, and none is explained.
+  expect([map.picture, map.assets, map.describe]).toEqual([null, null, null]);
+  expect(screen.queryByRole("region", { name: "Map key" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => {
+    expect(calls.at(-1)?.path).toBe(`/jobs/${recovery.job_id}/cancel`);
+  });
+  await openTab("Severity");
+  expect(map.picture?.layer.name).toBe("best");
+});
+
+test("shows each summer on the map when the recovery is ready", async () => {
+  jest.mocked(classAt).mockImplementation(({ name }) =>
+    Promise.resolve(name === "recovery-2024" ? (recovery.legend?.[0] ?? null) : null),
+  );
+  open([done], { [`/jobs/${ID}/recovery`]: recovery });
+  await openTab("Recovery");
+  await waitFor(() => {
+    expect(map.picture?.layer.name).toBe("recovery-2025");
+  });
+  expect(map.picture?.layer.tiles).toBe("/api/v1/r/2025/{z}/{x}/{y}");
+  fireEvent.click(screen.getByRole("button", { name: "2024" }));
+  expect(map.picture?.layer.name).toBe("recovery-2024");
+  expect(screen.getByRole("button", { name: "2024" })).toHaveAttribute("aria-pressed", "true");
+  const key = within(screen.getByRole("region", { name: "Map key" }));
+  expect(key.getByLabelText("Map shows")).toHaveDisplayValue("Recovery 2024");
+  expect(key.getByText("Hardly any green")).toBeVisible();
+  const { unmount } = render(<>{map.describe?.({ lng: -53.1, lat: 47.8, asset: null })}</>);
+  expect((await screen.findByText("Plants")).nextElementSibling).toHaveTextContent("Hardly any green");
+  unmount();
+  await openTab("Severity");
+  expect(map.picture?.layer.name).toBe("best");
+});
+
+test("a stopped recovery can go on, and an old one can get its maps", async () => {
+  const stopped: Job = { ...done, id: recovery.job_id, status: "cancelled", tiles_total: 4, tiles_done: 3 };
+  let now: Recovery = { ...recovery, status: "cancelled", series: [], maps: [] };
+  const { calls } = open([done], {
+    [`GET /jobs/${ID}/recovery`]: () => now,
+    [`POST /jobs/${ID}/recovery`]: () => {
+      now = now.status === "cancelled" ? { ...recovery, maps: [] } : recovery;
+      return done;
+    },
+    [`/jobs/${recovery.job_id}/events`]: events(stopped),
+  });
+  await openTab("Recovery");
+  expect(await screen.findByText(/3 of 4 squares were ready/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Go on" }));
+  expect(await screen.findByText(/before the recovery could be shown on the map/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Map it again" }));
+  expect(await screen.findByRole("button", { name: "2025" })).toBeVisible();
+  expect(calls.filter(({ method }) => method === "POST")).toHaveLength(2);
 });
 
 test("explains that it is too early for the recovery", async () => {
