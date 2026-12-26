@@ -161,6 +161,15 @@ def test_photos_of_one_tile(run: Any, tmp_path: Path) -> None:
     assert run(FakeSource(), sensors=("s1",), sev=None).before_path is None
 
 
+def test_the_kind_of_land_is_kept(run: Any, tmp_path: Path) -> None:
+    source = FakeSource()
+    out = run(source)
+    land = Storage(tmp_path).read_raster(out.land_path)
+    assert land.shape == (1, 256, 256)
+    assert (land[0, :68] == 80).all()  # also the water, which the maps leave out
+    assert (land[0, 68:] == 10).all()
+
+
 def test_composites_are_reused(run: Any) -> None:
     first = run(FakeSource())
     assert {(c.sensor, c.window, c.orbit) for c in first.new_composites} == {

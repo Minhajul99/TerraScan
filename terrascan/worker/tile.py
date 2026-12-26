@@ -25,7 +25,7 @@ from terrascan.pipeline import s1, s2
 from terrascan.pipeline.features import POLARISATIONS, optical_features, radar_features
 from terrascan.pipeline.indices import FloatArray
 from terrascan.pipeline.source import ImageSource, PlanetaryComputerSource, tile_geobox
-from terrascan.pipeline.storage import Layer, Storage, composite_path, model_path, tile_path
+from terrascan.pipeline.storage import Storage, TileLayer, composite_path, model_path, tile_path
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window, previous_year
 
@@ -88,6 +88,7 @@ class TileOutput:
     source_path: str
     before_path: str | None  # true-colour photos, empty without the optical sensor
     after_path: str | None
+    land_path: str
     pre_fallback: bool
     mixed_geometry: bool
     s1_newest: date | None
@@ -267,7 +268,7 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
     radar: Prediction = severity
     pre_fallback = mixed = False
     s1_newest = s2_newest = None
-    photos: dict[Layer, NDArray[np.uint8]] = {}
+    photos: dict[TileLayer, NDArray[np.uint8]] = {}
 
     if "s2" in spec.sensors:
         if spec.sev is None:
@@ -304,7 +305,8 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
         mixed = orbit is None and s1_newest is not None
         radar = _predict(storage, spec.sar, spec.threads, "radar", radar_features(pre_db, post_db))
 
-    water = np.isin(source.load_worldcover(geobox)[CORE, CORE], WORLDCOVER_NOT_LAND)
+    land = source.load_worldcover(geobox)[CORE, CORE]
+    water = np.isin(land, WORLDCOVER_NOT_LAND)
     severity[0][water] = 0
     radar[0][water] = 0
     best, used = best_available(severity[0], radar[0])
@@ -312,16 +314,18 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
 
     key, core_box = result_hash(spec), tile_geobox(tile, halo_px=0)
 
-    def write(layer: Layer, classes: NDArray[np.uint8], sure: NDArray[np.float32]) -> str:
+    def write(layer: TileLayer, classes: NDArray[np.uint8], sure: NDArray[np.float32]) -> str:
         """Band 1 is the class, band 2 how sure the model was, in percent."""
         path = tile_path(tile, key, layer)
         percent = np.where(classes > 0, np.floor(sure * 100 + 1e-4), 0).astype(np.uint8)
         storage.write_raster(path, np.stack([classes, percent]), core_box, nodata=0)
         return path
 
-    paths: dict[Layer, str] = {name: tile_path(tile, key, name) for name in photos}
+    paths: dict[TileLayer, str] = {name: tile_path(tile, key, name) for name in photos}
     for name, photo in photos.items():
         storage.write_raster(paths[name], photo, core_box, nodata=0)
+    land_path = tile_path(tile, key, "land")
+    storage.write_raster(land_path, land[np.newaxis], core_box, nodata=0)
 
     return TileOutput(
         severity_path=write("severity", *severity) if "s2" in spec.sensors else None,
@@ -330,6 +334,7 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
         source_path=write("source", used, certainty),
         before_path=paths.get("before"),
         after_path=paths.get("after"),
+        land_path=land_path,
         pre_fallback=pre_fallback,
         mixed_geometry=mixed,
         s1_newest=s1_newest,
