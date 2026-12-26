@@ -55,7 +55,7 @@ TerraScan is a decision-support prototype. It does not replace official damage a
 **Main flow:**
 
 1. User signs in (Entra External ID).
-2. User either picks a known fire from the fire list (NBAC/CNFDB, pre-fills the area and dates) or draws a polygon and enters the fire start date.
+2. User either picks a known fire from the fire list (NBAC/CNFDB, pre-fills the area and dates) or draws an area (a box or a free shape) and enters the fire start date.
 3. The app suggests pre and post windows (§5.1). The user can adjust them. A season warning shows if needed.
 4. User chooses sensors: optical, radar or both (default both).
 5. User submits. The UI shows live tile progress (SSE).
@@ -139,7 +139,7 @@ Use ε = 1e-6 in the denominators.
 | NBAC | Burned-area polygons, Canada. Defines the burned extent for labels. |
 | CNFDB | Fire start dates, and cross-checks. End dates come from NBAC hotspots first (ADR 0016). |
 | National Ecological Framework (AAFC) | Ecozone of each fire |
-| ESA WorldCover 2021 | Land type context. Used to report severity by land type, and as an optional input channel (see Q5). |
+| ESA WorldCover 2021 | Land type context. Used to report severity by land type (ADR 0031), and as an optional input channel (see Q5). |
 | OpenStreetMap, Microsoft Canadian Building Footprints | Exposure (§8). Not used in training. |
 
 ### 6.2 Fire selection
@@ -371,15 +371,15 @@ RETURNING *;
 
 - The composite cache lets jobs that share a pre window reuse it.
 - `orbit` is the Sentinel-1 relative orbit, which depends on both windows of a job (§5.3). It is empty for Sentinel-2, and for Sentinel-1 when passes from all orbits were used (ADR 0022). The worker chooses the orbit before it looks in the composite cache.
-- At job creation, tiles with a matching `tile_results` row are marked `done`, if that row was computed at least 5 days after the post window ended (ADR 0023). An optical row must have its photos too (ADR 0027).
+- At job creation, tiles with a matching `tile_results` row are marked `done`, if that row was computed at least 5 days after the post window ended (ADR 0023). An optical row must have its photos too (ADR 0027), and every row its kind of land (ADR 0031).
 - `pipeline_version` is a constant in `terrascan/pipeline/version.py`. Bump it whenever composite or preprocessing output changes.
 - **Freshness caveat:** a post window that ends today can gain new scenes later. Composites are therefore cached only if `window_end <= today − 5 days`. Otherwise they are recomputed.
 
 ### 10.5 Merge
 
-1. Mosaic the per-tile layers, clipped to the polygon: severity, radar, best-available and source. The photos from before and after the fire are not clipped (ADR 0027).
+1. Mosaic the per-tile layers, clipped to the polygon: severity, radar, best-available and source. The photos from before and after the fire are not clipped (ADR 0027). The forest layer is the best-available one, only where WorldCover has trees (ADR 0031).
 2. Mark pixels with max probability < 0.5 as **uncertain**. They are counted separately and excluded from the class totals.
-3. `severity_stats(job_id, class, area_km2, uncertain_km2)`. Area = pixel count × 100 m² / 1e6.
+3. `severity_stats(job_id, class, area_km2, uncertain_km2)`. Area = pixel count × 100 m² / 1e6. `land_stats` has the same per WorldCover class (ADR 0031).
 4. Record `s1_newest` and `s2_newest`.
 5. Then run the exposure step (§8.2) if the job is inside NL.
 
@@ -388,8 +388,8 @@ RETURNING *;
 ```
 composites/{tile_id}/s2/{start}_{end}/{pipeline_version}/composite.tif
 composites/{tile_id}/s1/{start}_{end}/{orbit|mixed}/{pipeline_version}/composite.tif
-tiles/{tile_id}/{cache_hash}/{severity|radar|best|source|before|after}.tif
-jobs/{job_id}/{severity|radar|best|source|before|after}.tif
+tiles/{tile_id}/{cache_hash}/{severity|radar|best|source|before|after|land}.tif
+jobs/{job_id}/{severity|radar|best|source|before|after|forest}.tif
 models/{model_version}/model.onnx | weights.pt | normalization.json | card.md | sha256.txt
 ```
 
@@ -412,8 +412,9 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `job_tiles` | id, job_id, tile_id, year (nullable), status, attempts, claimed_by, lease_until, next_attempt_at, last_error, stats (recovery sums, ADR 0024) |
 | `composites` | id, cache key (§10.4), path, obs_count_mean, mixed_geometry, newest (ADR 0022) |
 | `tile_results` | id, cache key (§10.4), paths, pre_fallback, mixed_geometry, s1_newest, s2_newest, computed_at (ADR 0022, ADR 0023) |
-| `results` | job_id, severity_path, radar_path, best_path, source_path, before_path, after_path, exposure, osm_date, msft_date (ADR 0024, ADR 0027) |
+| `results` | job_id, severity_path, radar_path, best_path, source_path, before_path, after_path, forest_path, exposure, osm_date, msft_date (ADR 0024, ADR 0027, ADR 0031) |
 | `severity_stats` | job_id, class, area_km2, uncertain_km2 |
+| `land_stats` | job_id, land (WorldCover class), class, area_km2, uncertain_km2 (ADR 0031) |
 | `severity_polygons` | job_id, class, geom |
 | `assets_buildings` | id, source (osm/msft), source_id, source_date, geom |
 | `assets_roads` | id, osm_id, highway, source_date, geom |
@@ -439,11 +440,11 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
 | GET | `/jobs/{id}` | Status, task counts, timings, newest image dates |
 | GET | `/jobs/{id}/events` | SSE progress |
-| GET | `/jobs/{id}/severity` | Area per severity class |
+| GET | `/jobs/{id}/severity` | Area per severity class, also for each kind of land |
 | GET | `/jobs/{id}/assets` | Likely affected buildings and roads (counts, km, GeoJSON) |
 | POST | `/jobs/{id}/recovery` | Start a recovery job for this fire |
 | GET | `/jobs/{id}/recovery` | Recovery time series |
-| GET | `/jobs/{id}/layers` | Layer list with legends and tile URL templates: best available, severity, radar, source, and the photos before and after |
+| GET | `/jobs/{id}/layers` | Layer list with legends and tile URL templates: best available, forest only, severity, radar, source, and the photos before and after |
 | GET | `/jobs/{id}/layers/{layer}/tiles/{z}/{x}/{y}` | Map tiles. Ownership is checked, then the request is proxied to the internal TiTiler. |
 | POST | `/jobs/{id}/explain` | Grad-CAM for `{tile_id, class_id}`, as a PNG data URL with its corners |
 
