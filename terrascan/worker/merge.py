@@ -1,10 +1,11 @@
 """Merge the tiles of a job into one map per layer and count the areas (spec §10.5)."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import rasterio
@@ -80,24 +81,17 @@ def _has_land(spec: MergeSpec) -> bool:
     return all(t.land is not None for t in spec.tiles)
 
 
-def merge_rasters(spec: MergeSpec) -> MergeOutput:
-    """Write jobs/{id}/{layer}.tif. A missing tile stays empty.
-
-    Classes are clipped to the area. Photos are not: the surroundings help to compare them.
-    The forest layer is the best-available one, only where there are trees.
-    """
-    storage = Storage(Path(spec.storage))
-    area = shapely.from_wkb(spec.area_wkb)
-    tiles = {TileId.parse(t.tile_id): t for t in spec.tiles}
+def mosaic_grid(tiles: Collection[TileId], epsg: int) -> dict[str, Any]:
+    """Profile of an empty raster over all tiles, one block for each tile."""
     bounds = np.array([tile_bounds(t) for t in tiles])
     left, bottom = bounds[:, :2].min(axis=0)
     right, top = bounds[:, 2:].max(axis=0)
-    profile = {
+    return {
         "driver": "GTiff",
         "count": 2,
         "dtype": "uint8",
         "nodata": 0,
-        "crs": f"EPSG:{spec.epsg}",
+        "crs": f"EPSG:{epsg}",
         "transform": Affine(PIXEL_SIZE_M, 0, left, 0, -PIXEL_SIZE_M, top),
         "width": round((right - left) / PIXEL_SIZE_M),
         "height": round((top - bottom) / PIXEL_SIZE_M),
@@ -107,6 +101,26 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
         "compress": "DEFLATE",
         "SPARSE_OK": True,  # a long thin job has far more empty tiles than full ones
     }
+
+
+def place_of(tile: TileId, profile: dict[str, Any]) -> PixelWindow:
+    """Where a tile lies in the mosaic."""
+    minx, _, _, maxy = tile_bounds(tile)
+    column = round((minx - profile["transform"].c) / PIXEL_SIZE_M)
+    row = round((profile["transform"].f - maxy) / PIXEL_SIZE_M)
+    return PixelWindow(column, row, TILE_SIZE_PX, TILE_SIZE_PX)
+
+
+def merge_rasters(spec: MergeSpec) -> MergeOutput:
+    """Write jobs/{id}/{layer}.tif. A missing tile stays empty.
+
+    Classes are clipped to the area. Photos are not: the surroundings help to compare them.
+    The forest layer is the best-available one, only where there are trees.
+    """
+    storage = Storage(Path(spec.storage))
+    area = shapely.from_wkb(spec.area_wkb)
+    tiles = {TileId.parse(t.tile_id): t for t in spec.tiles}
+    profile = mosaic_grid(tiles, spec.epsg)
     counts = np.zeros((2, 256, max(CLASSES) + 1), np.int64)  # unsure, land, severity class
     has_land = _has_land(spec)
 
@@ -134,10 +148,7 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
                         data = raw if layer in PHOTOS else _clipped(raw, tile, area)
                         if layer == "forest":
                             data = np.where(land == FOREST, data, 0).astype(np.uint8)
-                        minx, _, _, maxy = tile_bounds(tile)
-                        column = round((minx - left) / PIXEL_SIZE_M)
-                        row = round((top - maxy) / PIXEL_SIZE_M)
-                        out.write(data, window=PixelWindow(column, row, TILE_SIZE_PX, TILE_SIZE_PX))
+                        out.write(data, window=place_of(tile, profile))
                         if layer == "best":
                             unsure = (data[1] < SURE_PERCENT).astype(np.intp)
                             kind = np.zeros_like(data[0]) if land is None else land
