@@ -274,9 +274,10 @@ Runs after the merge.
 ### 8.4 Recovery
 
 - A **recovery job** takes a finished severity job and a list of years (fire year + 1 to today).
-- Each tile and year becomes a task: a summer (15 Jun–15 Sep) Sentinel-2 composite, then mean NDVI and NBR per severity class, plus an **unburned control ring** (0.5–2 km outside the burned area, WorldCover forest only, outside all known fire perimeters; ADR 0024).
+- Each tile and year becomes a task: a summer (15 Jun–15 Sep) Sentinel-2 composite, then mean NDVI and NBR per severity class, plus an **unburned control ring** (0.5–2 km outside the burned area, WorldCover forest only, outside all known fire perimeters; ADR 0024). It loads only the bands that these need.
 - **Recovery index** per year and class = burned-class mean NBR / control mean NBR. 1.0 means back to the level of the surrounding forest. It is empty without at least 1 ha of clear control forest.
 - Results go to `recovery(job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction)`.
+- One **map per summer** shows how green each burned pixel is, as a share of the control NBR, in four classes: under 0.3, 0.6, 0.9 and above (ADR 0033).
 - Only same-season composites are compared, which the proposal requires.
 
 ## 9. Evaluation
@@ -328,7 +329,7 @@ Reject with HTTP 422:
 ### 10.2 Job types and lifecycle
 
 - `job_type`: `severity` or `recovery`.
-- Status: `queued -> running -> merging -> [exposure ->] succeeded | partial | failed`.
+- Status: `queued -> running -> merging -> [exposure ->] succeeded | partial | failed`. The user can stop a job before it ends: `cancelled` (ADR 0032).
   - `partial`: some tiles are dead, and the rest are merged. The map marks the missing tiles.
   - `failed`: no tiles succeeded, or the merge failed. A failed exposure step does not fail the job (ADR 0024).
 
@@ -339,7 +340,7 @@ One `job_tiles` row per task:
 - severity: (job, tile)
 - recovery: (job, tile, year)
 
-Tile states: `pending -> claimed -> done | retry -> ... -> dead`.
+Tile states: `pending -> claimed -> done | retry -> ... -> dead`, or `cancelled` with the job.
 
 **Claiming (do not hold a transaction while processing):**
 
@@ -355,11 +356,13 @@ RETURNING *;
 ```
 
 - **Order:** task ids count up, so the oldest job is served first (ADR 0022).
-- **Lease reaper:** runs every 60 s in each worker, and resets expired `claimed` rows to `retry`, or to `dead` after 3 attempts.
+- **Groups:** with the oldest task, a slot takes the open tasks of the same job and year in the same square of 4 × 4 tiles. They share their downloads. A task that failed before goes alone (ADR 0032).
+- **Stopping:** workers look for stopped jobs every second and end their work. Finished tiles stay in the cache.
+- **Lease reaper:** runs every 60 s in each worker. It renews the leases of its own tasks, and resets expired `claimed` rows to `retry`, or to `dead` after 3 attempts.
 - **Retry:** up to 3 attempts, with waits of 30 s and 2 min between them. After that, `dead` with the error stored.
-- **Time limit:** each tile runs in a process of its own, which is killed after 4 minutes (ADR 0023).
+- **Time limit:** each group runs in a process of its own, which is killed after 4 minutes without a sign of life (ADR 0023, ADR 0032).
 - **Idempotent:** deterministic blob paths, then upsert.
-- **Concurrency:** 4 tasks per replica, max 2 replicas.
+- **Concurrency:** 4 groups per replica, max 2 replicas. A group needs about 2 GB of memory.
 - **Merge trigger:** workers look for unfinished jobs without open tasks and claim them, with a lease and up to 3 attempts (ADR 0023). This includes jobs whose tiles all came from the cache.
 
 ### 10.4 Caches  [ADR]
@@ -383,13 +386,17 @@ RETURNING *;
 4. Record `s1_newest` and `s2_newest`.
 5. Then run the exposure step (§8.2) if the job is inside NL.
 
+A recovery job has sums instead of layers. Its merge writes them to `recovery`, and draws the map of each summer (ADR 0033).
+
 ### 10.6 Blob layout
 
 ```
 composites/{tile_id}/s2/{start}_{end}/{pipeline_version}/composite.tif
 composites/{tile_id}/s1/{start}_{end}/{orbit|mixed}/{pipeline_version}/composite.tif
 tiles/{tile_id}/{cache_hash}/{severity|radar|best|source|before|after|land}.tif
+tiles/{tile_id}/{cache_hash}/nbr.tif
 jobs/{job_id}/{severity|radar|best|source|before|after|forest}.tif
+jobs/{job_id}/recovery-{year}.tif
 models/{model_version}/model.onnx | weights.pt | normalization.json | card.md | sha256.txt
 ```
 
@@ -398,6 +405,8 @@ All rasters are COGs (DEFLATE, 512 px internal tiles, with overviews).
 ### 10.7 Performance note
 
 Each severity tile now needs 2 S2 composites and 2 S1 composites. A 100 km² job is about 20 tiles. With 8 parallel slots, each tile must finish in under ~2 min to meet the 5-minute target. The M1 spike measures this, and gate G1 decides it.
+
+Neighbouring tiles share their downloads since ADR 0032. On a laptop with 4 slots, a fire of 67 tiles (310 km²) took 2 min 40 s instead of 12 min 38 s, and three summers of its recovery 3 min 30 s instead of 22 min 28 s.
 
 ## 11. Data model
 
@@ -420,6 +429,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | `assets_roads` | id, osm_id, highway, source_date, geom |
 | `affected_assets` | job_id, asset_type, asset_id, class, source, length_km (roads), geom |
 | `recovery` | job_id, year, class, ndvi_mean, nbr_mean, control_nbr_mean, valid_fraction |
+| `recovery_maps` | job_id, year, path (ADR 0033) |
 | `model_versions` | id (the version name), kind (sev/sar), mlflow_run_id, dvc_data_hash, mean_iou, per_class_iou, sha256, weights_sha256, active |
 
 Migrations use Alembic.
@@ -440,10 +450,12 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
 | GET | `/jobs/{id}` | Status, task counts, timings, newest image dates |
 | GET | `/jobs/{id}/events` | SSE progress |
+| POST | `/jobs/{id}/cancel` | Stop a job. It has no effect on a finished one (ADR 0032). |
 | GET | `/jobs/{id}/severity` | Area per severity class, also for each kind of land |
 | GET | `/jobs/{id}/assets` | Likely affected buildings and roads (counts, km, GeoJSON) |
 | POST | `/jobs/{id}/recovery` | Start a recovery job for this fire |
-| GET | `/jobs/{id}/recovery` | Recovery time series |
+| GET | `/jobs/{id}/recovery` | Recovery time series, and the map of each summer |
+| GET | `/jobs/{id}/recovery/{year}/tiles/{z}/{x}/{y}` | Map tiles of one summer. The id is that of the recovery job. |
 | GET | `/jobs/{id}/layers` | Layer list with legends and tile URL templates: best available, forest only, severity, radar, source, and the photos before and after |
 | GET | `/jobs/{id}/layers/{layer}/tiles/{z}/{x}/{y}` | Map tiles. Ownership is checked, then the request is proxied to the internal TiTiler. |
 | POST | `/jobs/{id}/explain` | Grad-CAM for `{tile_id, class_id}`, as a PNG data URL with its corners |
