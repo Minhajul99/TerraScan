@@ -1,5 +1,5 @@
 import type { ResultLayer } from "../api/types";
-import { LAYERS } from "../terms";
+import { aboutLayer } from "../terms";
 import { Tip } from "../Tip";
 import { Mark } from "./Mark";
 import { Meaning } from "./Meaning";
@@ -18,7 +18,7 @@ interface Props {
 
 /** What the map shows, and what its colours mean. */
 export function MapKey({ layers, shown, marked, onShow, comparing, onCompare }: Props) {
-  const about = LAYERS[shown.name];
+  const about = aboutLayer(shown.name);
   return (
     <section className="key" aria-label="Map key">
       <div className="shows">

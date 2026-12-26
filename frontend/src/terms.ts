@@ -41,7 +41,7 @@ export const TERMS = {
   },
   recovery: {
     name: "Recovery",
-    text: "Compares burned ground with unburned forest nearby. 1 means that it is back to the level of that forest.",
+    text: "Compares burned ground with unburned forest nearby. In the chart, 1 means that it is back to the level of that forest.",
   },
   ndvi: { name: "NDVI", text: "How green the ground is. Dense, healthy plants are close to 1." },
   nbr: {
@@ -76,7 +76,7 @@ export function meaningOf(layer: string, value: number): string | undefined {
 }
 
 /** What each layer of a result shows, by the name that the API gives it. */
-export const LAYERS: Partial<Record<string, string>> = {
+const LAYERS: Partial<Record<string, string>> = {
   best: "Burn severity from optical images where the sky was clear, and radar where it was not.",
   severity: "Burn severity from optical images only. It is empty under clouds and smoke.",
   forest: "Burn severity, only where trees grew in 2021.",
@@ -85,3 +85,11 @@ export const LAYERS: Partial<Record<string, string>> = {
   before: "The ground before the fire, in natural colours.",
   after: "The ground after the fire, in natural colours. Burned ground is mostly dark brown.",
 };
+
+export const SUMMER = "recovery-"; // the names of the maps of the summers start with it
+
+export function aboutLayer(name: string): string | undefined {
+  return name.startsWith(SUMMER)
+    ? "How green the burned ground was that summer, next to unburned forest nearby in the same summer."
+    : LAYERS[name];
+}
