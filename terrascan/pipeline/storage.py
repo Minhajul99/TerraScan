@@ -21,7 +21,7 @@ from terrascan.grid.tiling import TileId
 from terrascan.pipeline.windows import Window
 
 Layer = Literal["severity", "radar", "best", "source", "before", "after", "forest"]  # of a job
-TileLayer = Layer | Literal["land"]
+TileLayer = Layer | Literal["land", "nbr"]
 _PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
 
 COG_OPTIONS: dict[str, Any] = {
@@ -46,6 +46,10 @@ def tile_path(tile: TileId, key: str, layer: TileLayer) -> str:
 
 def job_path(job_id: str, layer: Layer) -> str:
     return f"jobs/{job_id}/{layer}.tif"
+
+
+def recovery_path(job_id: str, year: int) -> str:
+    return f"jobs/{job_id}/recovery-{year:04d}.tif"
 
 
 def model_path(version: str) -> str:
