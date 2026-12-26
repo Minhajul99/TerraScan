@@ -63,6 +63,22 @@ def tile_at(epsg: int, x: float, y: float) -> TileId:
     return TileId(epsg, math.floor(x / TILE_SIZE_M), math.floor(y / TILE_SIZE_M))
 
 
+GROUP_TILES = 4  # tiles along one side of a group, about one block of a Sentinel-2 file
+
+
+def group_of(tile: TileId) -> list[TileId]:
+    """The tile and its neighbours that are processed together (ADR 0032).
+
+    Only a way to share downloads. It changes neither the grid nor a result.
+    """
+    left, low = (n // GROUP_TILES * GROUP_TILES for n in (tile.col, tile.row))
+    return [
+        TileId(tile.epsg, col, row)
+        for row in range(low, low + GROUP_TILES)
+        for col in range(left, left + GROUP_TILES)
+    ]
+
+
 def tile_bounds(tile: TileId) -> Bounds:
     """(minx, miny, maxx, maxy) of the tile in metres, in its UTM zone."""
     minx = tile.col * TILE_SIZE_M
