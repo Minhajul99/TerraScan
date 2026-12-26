@@ -3,19 +3,18 @@ import { useEffect, useState } from "react";
 import type { LegendEntry, ResultLayer } from "../api/types";
 import { classAt } from "../map/classAt";
 import type { Place } from "../map/MapView";
+import { SUMMER } from "../terms";
 import { Meaning } from "./Meaning";
 import { Swatch } from "./Swatch";
 
 const LOW = 2; // the class of "possibly affected"
 // "best" always has an answer when there is one, and "source" tells which satellite it is from.
-const SHOWN = [
-  { name: "best", title: "Ground" },
-  { name: "source", title: "Seen by" },
-];
+const TITLES: Partial<Record<string, string>> = { best: "Ground", source: "Seen by" };
+const titleOf = (name: string) => TITLES[name] ?? (name.startsWith(SUMMER) ? "Plants" : null);
 
 type Found = { name: string; title: string; entry: LegendEntry | null }[];
 
-/** What the results say about the place that the user clicked. */
+/** What the results say about the place that the user clicked, in the order of the layers. */
 export function Here({ place, layers }: { place: Place; layers: ResultLayer[] }) {
   const { lng, lat, asset } = place;
   const key = `${String(lng)} ${String(lat)}`;
@@ -24,11 +23,12 @@ export function Here({ place, layers }: { place: Place; layers: ResultLayer[] })
   useEffect(() => {
     const abort = new AbortController();
     Promise.all(
-      SHOWN.flatMap(({ name, title }) => {
-        const layer = layers.find((one) => one.name === name);
-        return layer
-          ? [classAt(layer, lng, lat, abort.signal).then((entry) => ({ name, title, entry }))]
-          : [];
+      layers.flatMap((layer) => {
+        const { name } = layer;
+        const title = titleOf(name);
+        return title === null
+          ? []
+          : [classAt(layer, lng, lat, abort.signal).then((entry) => ({ name, title, entry }))];
       }),
     ).then(
       (found) => {
@@ -63,7 +63,7 @@ export function Here({ place, layers }: { place: Place; layers: ResultLayer[] })
             <div key={title}>
               <dt>{title}</dt>
               <dd>
-                {name === "best" && <Swatch colour={entry?.colour} />}
+                {name !== "source" && <Swatch colour={entry?.colour} />}
                 {entry?.label}
                 {entry && <Meaning layer={name} value={entry.value} />}
               </dd>
