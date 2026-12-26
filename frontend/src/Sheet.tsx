@@ -1,21 +1,20 @@
 import type { ReactNode } from "react";
 
+import { Header, type StepNumber } from "./Header";
+
 interface Props {
+  step: StepNumber;
   panel: ReactNode;
   map: ReactNode;
 }
 
-/** The panel over the left side of the map. */
-export function Sheet({ panel, map }: Props) {
+/** The header, and under it the panel next to the map. */
+export function Sheet({ step, panel, map }: Props) {
   return (
     <div className="sheet">
+      <Header step={step} />
       <main className="frame">{map}</main>
       <div className="side">
-        <header className="title">
-          <h1>
-            <a href="#">TerraScan</a>
-          </h1>
-        </header>
         <div className="panel">{panel}</div>
         <footer className="note">
           <p>
