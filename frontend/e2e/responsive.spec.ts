@@ -78,6 +78,26 @@ const FIRE = {
     has_outline: true,
   },
 };
+// A few houses and a road, some of them on ground with low severity.
+const HOUSES = [
+  ...Array.from({ length: 12 }, (_, i) => {
+    const [x, y] = [-53.085 + (i % 4) * 0.012, 47.735 + Math.floor(i / 4) * 0.012];
+    const size = 0.0002;
+    return {
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]],
+      },
+      properties: { asset_type: "building", severity_class: i % 3 ? 4 : 2 },
+    };
+  }),
+  {
+    type: "Feature",
+    geometry: { type: "LineString", coordinates: [[-53.09, 47.73], [-53.06, 47.755], [-53.04, 47.77]] },
+    properties: { asset_type: "road", severity_class: 4 },
+  },
+];
 const ANSWERS: Record<string, unknown> = {
   "/fires": {
     type: "FeatureCollection",
@@ -100,6 +120,7 @@ const ANSWERS: Record<string, unknown> = {
   [`/jobs/${ID}/layers`]: {
     layers: [
       layer("best", "Best available"),
+      layer("forest", "Forest only"),
       layer("before", "Photo before the fire", []),
       layer("after", "Photo after the fire", []),
     ],
@@ -111,6 +132,21 @@ const ANSWERS: Record<string, unknown> = {
       area_km2: value === 2 ? 1234.5 : 10,
       uncertain_km2: 1,
     })),
+    land: [
+      ["Forest", 10],
+      ["Wetland", 90],
+      ["Built-up land", 50],
+    ].map(([label, land], i) => ({
+      land,
+      label,
+      classes: LEGEND.map(({ value, label }) => ({
+        severity_class: value,
+        label,
+        area_km2: (value * 40) / (1 + 9 * i),
+        uncertain_km2: 0,
+      })),
+    })),
+    land_is_later: true,
   },
   [`/jobs/${ID}/assets`]: {
     exposure: "available",
@@ -121,7 +157,7 @@ const ANSWERS: Record<string, unknown> = {
       { ...affected(2, "possibly affected"), source: "osm", count: 1311 },
     ],
     roads: [{ ...affected(4, "likely affected"), length_km: 211.2 }],
-    assets: { type: "FeatureCollection", features: [] },
+    assets: { type: "FeatureCollection", features: HOUSES },
     truncated: false,
     osm_date: "2026-12-23",
     msft_date: "2019-05-08",
@@ -146,7 +182,7 @@ const ANSWERS: Record<string, unknown> = {
 };
 
 async function standIn(page: Page): Promise<void> {
-  await page.route(/maps-cartes\.services\.geo\.ca|tiles\.maps\.eox\.at/, (route) => route.abort());
+  await page.route(/maps-cartes\.services\.geo\.ca|tiles\.maps\.eox\.at|amazonaws/, (route) => route.abort());
   await page.route(/\/api\/v1\//, (route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
     if (path.endsWith("/events")) {
@@ -155,10 +191,19 @@ async function standIn(page: Page): Promise<void> {
         body: `event: job\ndata: ${JSON.stringify(JOB)}\n\n`,
       });
     }
+    if (/\/layers\/(best|forest)\/tiles\//.test(path)) {
+      return route.fulfill({ contentType: "image/png", body: RED_TILE });
+    }
     const answer = ANSWERS[path];
     return answer ? route.fulfill({ json: answer }) : route.fulfill({ status: 204 });
   });
 }
+
+// One pixel in the colour of "High severity", stretched over a whole tile.
+const RED_TILE = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOYI6P3HwAEJAHm/Czz3QAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 const boxOf = async (part: Locator) => {
   const box = await part.boundingBox();
@@ -191,7 +236,15 @@ async function fits(page: Page, width: number): Promise<void> {
   expect(cut).toEqual([]);
 }
 
+/** Click on the map, at a part of its width and height. */
+async function clickMap(page: Page, across: number, down: number): Promise<void> {
+  const map = await boxOf(page.locator(".frame > .map"));
+  await page.mouse.click(map.x + map.width * across, map.y + map.height * down);
+}
+
+/** They do not cover each other. What is hidden on this screen covers nothing. */
 async function apart(first: Locator, second: Locator): Promise<void> {
+  if (!(await second.isVisible())) return;
   const [a, b] = [await boxOf(first), await boxOf(second)];
   const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -209,6 +262,13 @@ for (const { name, width, height } of SCREENS) {
       await page.getByRole("button", { name: "Fire 30" }).scrollIntoViewIfNeeded();
       await fits(page, width);
       await page.screenshot({ path: info.outputPath("list.png") });
+      await page.getByRole("button", { name: "How it works" }).scrollIntoViewIfNeeded();
+      await page.getByRole("button", { name: "How it works" }).click();
+      const help = page.getByRole("dialog");
+      await expect(help.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+      expect(await help.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: info.outputPath("help.png") });
+      await help.getByRole("button", { name: "Close" }).click();
       // Next to the map, the list scrolls below the year. Low screens need the room.
       if (width > height && height > 640) {
         await expect(page.getByLabel("Year")).toBeInViewport({ ratio: 1 });
@@ -236,11 +296,68 @@ for (const { name, width, height } of SCREENS) {
       await page.getByRole("button", { name: "Map the burn" }).click({ trial: true });
     });
 
+    test("drawing an area", async ({ page }, info) => {
+      await standIn(page);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Draw the area" }).click();
+      const bar = page.getByRole("group", { name: "Drawing" });
+      const use = page.getByRole("button", { name: "Use this area" });
+      const barIsFree = async () => {
+        await expect(bar).toBeInViewport({ ratio: 1 });
+        await apart(bar, page.locator(".maplibregl-ctrl-top-right .maplibregl-ctrl"));
+        await apart(bar, page.locator(".background"));
+        await apart(bar, page.locator(".raise"));
+        await apart(bar, page.locator(".maplibregl-ctrl-attrib"));
+      };
+      await expect(bar).toHaveText(/^Click one corner/);
+      await barIsFree();
+      await fits(page, width);
+      await page.screenshot({ path: info.outputPath("start.png") });
+
+      // The map still shows the whole province, so this box is too large.
+      await clickMap(page, 0.35, 0.6);
+      await expect(bar).toHaveText(/^Click the opposite corner/);
+      await barIsFree();
+      await clickMap(page, 0.6, 0.8);
+      await expect(page.getByRole("alert")).toContainText("at most 500 km²");
+      await expect(bar).toHaveText(/^Too large/);
+      await expect(use).toBeDisabled();
+      await expect(page.locator(".corner")).toHaveCount(4);
+      await barIsFree();
+      await fits(page, width);
+      await page.screenshot({ path: info.outputPath("large.png") });
+
+      await bar.getByRole("button", { name: "Start again" }).click();
+      await expect(page.locator(".corner")).toHaveCount(0);
+    });
+
     test("the results", async ({ page }, info) => {
       await standIn(page);
       await page.goto(`/#job=${ID}`);
       await expect(page.getByText(/km² burned/)).toBeVisible();
+      for (const about of ["About: High severity", "About: Newest image"]) {
+        const question = page.getByRole("button", { name: about }).first();
+        await question.scrollIntoViewIfNeeded();
+        await question.click();
+        await expect(page.getByRole("tooltip")).toBeInViewport({ ratio: 1 });
+        await apart(page.getByRole("tooltip"), question);
+        await page.screenshot({ path: info.outputPath(`${about.slice(7)}.png`) });
+      }
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("area.png") });
+      await clickMap(page, 0.5, 0.75);
+      const note = page.locator(".maplibregl-popup");
+      await expect(note).toContainText("High severity");
+      await expect(note).toContainText("Most plants are gone");
+      await expect(note).toContainText("° N");
+      await page.waitForTimeout(600); // on a small map the place moves down
+      await apart(note, page.getByRole("region", { name: "Map key" }));
+      await apart(note, page.locator(".background"));
+      await apart(note, page.locator(".raise"));
+      await page.screenshot({ path: info.outputPath("note.png") });
+      await note.getByRole("button").click();
+      await expect(note).toHaveCount(0);
       const key = page.getByRole("region", { name: "Map key" });
       const background = page.locator(".background");
       await expect(background).toBeInViewport({ ratio: 1 });
@@ -252,6 +369,24 @@ for (const { name, width, height } of SCREENS) {
       page.on("request", (request) => asked.push(new URL(request.url()).host));
       await page.waitForTimeout(500);
       expect(asked).not.toContain("tiles.maps.eox.at");
+      expect(asked.filter((host) => host.includes("amazonaws"))).toEqual([]);
+      const raise = page.getByRole("button", { name: "3D" });
+      await expect(raise).toBeInViewport({ ratio: 1 });
+      for (const other of [
+        key,
+        background,
+        page.locator(".maplibregl-ctrl-top-right .maplibregl-ctrl"),
+        page.locator(".maplibregl-ctrl-attrib-button"),
+      ]) {
+        await apart(raise, other);
+      }
+      const heights = page.waitForRequest(/^https:\/\/elevation-tiles-prod\.s3\.amazonaws\.com\//);
+      await raise.click();
+      await heights;
+      await apart(key, page.locator(".maplibregl-ctrl-attrib"));
+      await page.waitForTimeout(700);
+      await raise.click();
+      await expect(raise).toHaveAttribute("aria-pressed", "false");
       const images = page.waitForRequest(/tiles\.maps\.eox\.at/);
       await page.getByLabel("Background").selectOption("satellite");
       await images;
@@ -277,7 +412,7 @@ for (const { name, width, height } of SCREENS) {
       await apart(name, key);
       await apart(name, page.locator(".maplibregl-ctrl-attrib"));
       await page.screenshot({ path: info.outputPath("compare.png") });
-      for (const tab of ["Buildings", "Recovery", "Reasons", "Area"]) {
+      for (const tab of ["Buildings", "Recovery", "Reasons", "Severity"]) {
         await page.getByRole("tab", { name: tab }).click();
         await expect(page.getByRole("tab", { name: "Reasons" })).toBeInViewport({ ratio: 1 });
         await expect(page.getByRole("tabpanel")).not.toHaveText(/Loading|Looking|Drawing/);
@@ -295,3 +430,65 @@ for (const { name, width, height } of SCREENS) {
     });
   });
 }
+
+test("draws, corrects and uses an area with the mouse", async ({ page }, info) => {
+  await standIn(page);
+  await page.goto("/");
+  // Close to the ground, where an area of a few km² is large enough to click.
+  await page.getByRole("button", { name: /Kingston/ }).click();
+  await expect(page.getByText("95.7 km²")).toBeVisible();
+  await page.waitForTimeout(3000); // the flight to the fire
+  await page.getByRole("button", { name: "Choose another fire" }).click();
+  await page.getByRole("button", { name: "Draw the area" }).click();
+
+  // A box, then drag one of its corners.
+  await clickMap(page, 0.4, 0.4);
+  await clickMap(page, 0.6, 0.6);
+  const size = page.locator(".area-facts .answer");
+  const small = parseFloat(await size.innerText());
+  const corner = await boxOf(page.locator(".corner").nth(2));
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 120, corner.y + 90, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".corner")).toHaveCount(4);
+  expect(parseFloat(await size.innerText())).toBeGreaterThan(small * 1.3);
+  await page.screenshot({ path: info.outputPath("box.png") });
+
+  // A free shape. A double click adds the last corner and finishes.
+  await page.getByText("Free shape").click();
+  await expect(page.locator(".corner")).toHaveCount(0);
+  await clickMap(page, 0.4, 0.4);
+  await clickMap(page, 0.6, 0.45);
+  await clickMap(page, 0.65, 0.65);
+  const bar = page.getByRole("group", { name: "Drawing" });
+  await expect(bar.getByRole("button", { name: "Finish" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("shape.png") });
+  const map = await boxOf(page.locator(".frame > .map"));
+  await page.mouse.dblclick(map.x + map.width * 0.45, map.y + map.height * 0.7);
+  await expect(page.locator(".corner")).toHaveCount(4);
+  await expect(bar).toHaveText(/^Drag a corner/);
+
+  await page.getByRole("button", { name: "Use this area" }).click();
+  await expect(size).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: /Kingston.*Use the dates/ }).click();
+  await expect(page.getByLabel("Fire started")).toHaveValue("2025-08-03");
+  await expect(page.getByRole("button", { name: "Map the burn" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("used.png") });
+  await page.getByRole("button", { name: "Change the area" }).click();
+  await expect(page.locator(".corner")).toHaveCount(4);
+});
+
+test("a fire on the map tells its name", async ({ page }, info) => {
+  await standIn(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Kingston/ }).click();
+  await expect(page.getByText("95.7 km²")).toBeVisible();
+  await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Choose another fire" }).click();
+  const map = await boxOf(page.locator(".frame > .map"));
+  await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2, { steps: 5 });
+  await expect(page.locator(".tip")).toContainText("9,542 ha");
+  await expect(page.locator(".fires .hot")).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("tip.png") });
+});
