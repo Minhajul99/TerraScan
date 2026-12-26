@@ -47,6 +47,33 @@ const JOB = {
   message: null,
   disclaimer: "Likely affected, from 10 m satellite data. Not a damage assessment.",
 };
+// The same area while it is worked on: 6 x 3 squares, in every state.
+const RUNNING_ID = "3f2b8c1e-0000-4000-8000-00000000beef";
+const STATES = ["done", "done", "done", "done", "running", "running", "waiting", "waiting", "failed"];
+const SQUARES = Array.from({ length: 18 }, (_, i) => {
+  const [west, south, wide, high] = [-53.17 + (i % 6) * 0.034, 47.71 + Math.floor(i / 6) * 0.023, 0.034, 0.023];
+  return {
+    tile_id: `square-${String(i)}`,
+    year: null,
+    status: STATES[(i * 4) % 9],
+    outline: [
+      [west, south],
+      [west + wide, south],
+      [west + wide, south + high],
+      [west, south + high],
+      [west, south],
+    ],
+  };
+});
+const RUNNING = {
+  ...JOB,
+  id: RUNNING_ID,
+  status: "running",
+  tiles_total: 18,
+  tiles_done: 8,
+  tiles_failed: 2,
+  tiles: SQUARES,
+};
 const layer = (name: string, title: string, legend = LEGEND) => ({
   name,
   title,
@@ -178,6 +205,16 @@ const ANSWERS: Record<string, unknown> = {
         valid_fraction: 0.97,
       })),
     ),
+    maps: [2023, 2024, 2025, 2026].map((year) => ({
+      year,
+      tiles: `/api/v1/jobs/${ID}/recovery/${String(year)}/tiles/{z}/{x}/{y}`,
+    })),
+    legend: [
+      ["Hardly any green", "#8a5a44"],
+      ["Some green", "#d9b45b"],
+      ["Mostly green", "#8fc05a"],
+      ["Like the forest nearby", "#1d7d4f"],
+    ].map(([label, colour], i) => ({ value: i + 1, label, colour })),
   },
 };
 
@@ -188,10 +225,11 @@ async function standIn(page: Page): Promise<void> {
     if (path.endsWith("/events")) {
       return route.fulfill({
         contentType: "text/event-stream",
-        body: `event: job\ndata: ${JSON.stringify(JOB)}\n\n`,
+        body: `event: job\ndata: ${JSON.stringify(path.includes(RUNNING_ID) ? RUNNING : JOB)}\n\n`,
       });
     }
-    if (/\/layers\/(best|forest)\/tiles\//.test(path)) {
+    if (path === `/jobs/${RUNNING_ID}`) return route.fulfill({ json: RUNNING });
+    if (/\/(layers\/(best|forest)|recovery\/\d+)\/tiles\//.test(path)) {
       return route.fulfill({ contentType: "image/png", body: RED_TILE });
     }
     const answer = ANSWERS[path];
@@ -331,6 +369,18 @@ for (const { name, width, height } of SCREENS) {
       await expect(page.locator(".corner")).toHaveCount(0);
     });
 
+    test("the progress", async ({ page }, info) => {
+      await standIn(page);
+      await page.goto(`/#job=${RUNNING_ID}`);
+      await expect(page.getByText("10 of 18 squares are finished")).toBeVisible();
+      const stop = page.getByRole("button", { name: "Stop" });
+      await stop.scrollIntoViewIfNeeded();
+      await fits(page, width);
+      await stop.click({ trial: true });
+      await page.waitForTimeout(1500); // the flight to the area
+      await page.screenshot({ path: info.outputPath("progress.png") });
+    });
+
     test("the results", async ({ page }, info) => {
       await standIn(page);
       await page.goto(`/#job=${ID}`);
@@ -414,7 +464,11 @@ for (const { name, width, height } of SCREENS) {
       await page.screenshot({ path: info.outputPath("compare.png") });
       for (const tab of ["Buildings", "Recovery", "Reasons", "Severity"]) {
         await page.getByRole("tab", { name: tab }).click();
-        await expect(page.getByRole("tab", { name: "Reasons" })).toBeInViewport({ ratio: 1 });
+        // Less than 1, because it can lie between two pixels.
+        await expect(page.getByRole("tab", { name: "Reasons" })).toBeInViewport({ ratio: 0.99 });
+        if (width > height && height > 640) {
+          await expect(page.getByRole("heading", { name: "Your burn map" })).toBeInViewport({ ratio: 0.99 });
+        }
         await expect(page.getByRole("tabpanel")).not.toHaveText(/Loading|Looking|Drawing/);
         await fits(page, width);
         await page.screenshot({ path: info.outputPath(`${tab}.png`) });
