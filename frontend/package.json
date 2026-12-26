@@ -40,7 +40,7 @@
     "eslint-plugin-react-hooks": "~7.1",
     "globals": "~17.15",
     "jest": "~30.5",
-    "jsdom": "~29.1",
+    "jsdom": "~31.3",
     "typescript": "~6.0",
     "typescript-eslint": "~8.76",
     "vite": "~8.4"
