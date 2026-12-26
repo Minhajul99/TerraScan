@@ -17,8 +17,17 @@ from terrascan.pipeline import s2
 from terrascan.pipeline.storage import Storage
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.recovery import tile as recovery
+from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps, greenness_class
 from terrascan.recovery.series import YearClass, add_up, newest_image, recovery_index
-from terrascan.recovery.tile import CONTROL, MARGIN_PX, RecoverySpec, groups_of, process_year
+from terrascan.recovery.tile import (
+    BANDS_NEEDED,
+    CONTROL,
+    MARGIN_PX,
+    NO_NBR,
+    RecoverySpec,
+    groups_of,
+    process_year,
+)
 
 SIZE = 256 + 2 * MARGIN_PX
 ALL, NONE = np.ones((256, 256), np.bool_), np.zeros((256, 256), np.bool_)
@@ -129,6 +138,52 @@ def test_one_tile_in_one_year(spec: RecoverySpec, monkeypatch: pytest.MonkeyPatc
     assert high.nbr / high.valid == pytest.approx(0.5, abs=1e-4)
     assert out.groups[CONTROL].valid > 0
     assert len(out.new_composites) == 1
+
+    # The NBR of the burned pixels, for the map. Clouds and unburned ground stay empty.
+    assert out.nbr_path is not None
+    assert out.stats()["nbr"] == out.nbr_path
+    nbr = Storage(Path(spec.storage)).read_raster(out.nbr_path)[0]
+    assert (nbr != NO_NBR).sum() == 200
+    assert set(nbr[nbr != NO_NBR]) == {5000}
+
+
+def test_a_composite_with_some_bands_only_is_not_kept(
+    spec: RecoverySpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A severity job could take it from the cache, and it needs all bands."""
+
+    def some(shape: tuple[int, int]) -> s2.S2Composite:
+        full = fake_composite(shape)
+        bands = {b: full.bands[b] for b in BANDS_NEEDED}
+        return s2.S2Composite(bands, full.obs_count, full.smoke_suspect, None)
+
+    monkeypatch.setattr(recovery.Composites.__init__.__globals__["s2"], "composite", some)
+    out = process_year(spec, FakeSource())  # type: ignore[arg-type]
+    assert out.groups[4].valid == 200
+    assert out.new_composites == ()
+    assert not list(Path(spec.storage).glob("composites/**/*.tif"))
+
+
+def test_greenness_is_a_share_of_the_forest_nearby() -> None:
+    nbr = np.array([NO_NBR, -2000, 1799, 1801, 3599, 3601, 5401, 9000], np.int16)
+    assert greenness_class(nbr, 0.6).tolist() == [0, 1, 1, 2, 2, 3, 4, 4]
+
+
+def test_a_map_for_each_year_with_forest_to_compare(tmp_path: Path) -> None:
+    storage = Storage(tmp_path)
+    names = ["32622-0132-2070", "32622-0133-2070"]
+    for name, value in zip(names, (600, 6000), strict=True):
+        minx, _, _, maxy = tile_bounds(TileId.parse(name))
+        grid = GeoBox((256, 256), from_origin(minx, maxy, 10, 10), "EPSG:32622")
+        data = np.full((1, 256, 256), value, np.int16)
+        storage.write_raster(f"tiles/{name}/nbr.tif", data, grid, NO_NBR)
+    tiles = tuple((name, f"tiles/{name}/nbr.tif") for name in names)
+    years = (YearTiles(2026, 0.6, tiles), YearTiles(2027, 0.05, tiles), YearTiles(2028, 0.6, ()))
+    paths = draw_maps(RecoveryMapSpec("x", 32622, years, str(tmp_path)))
+    assert paths == {2026: "jobs/x/recovery-2026.tif"}
+    drawn = storage.read_raster(paths[2026])
+    assert drawn.shape == (1, 256, 512)
+    assert (set(drawn[0, :, :256].flat), set(drawn[0, :, 256:].flat)) == ({1}, {4})
 
 
 def test_a_tile_far_from_the_fire_loads_no_images(spec: RecoverySpec) -> None:
