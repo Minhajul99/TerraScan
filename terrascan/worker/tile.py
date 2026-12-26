@@ -11,7 +11,9 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Literal, Protocol
 
 import numpy as np
@@ -135,9 +137,21 @@ def true_colour(view: s2.S2Composite) -> NDArray[np.uint8]:
     return np.asarray(np.nan_to_num(np.rint(shown), nan=0), np.uint8)
 
 
+_loading = Lock()  # so that tiles that start together do not all load it
+
+
+@lru_cache(maxsize=2)
+def _checked_model(path: Path, sha256: str, threads: int) -> OnnxModel:
+    return OnnxModel(path, sha256, threads)
+
+
 def load_model(storage: Storage, ref: ModelRef, threads: int) -> OnnxModel:
-    """The model from storage, only if its sha256 is the registered one."""
-    return OnnxModel(storage.resolve(model_path(ref.version)), ref.sha256, threads)
+    """The model from storage, only if its sha256 is the registered one.
+
+    A process loads it once. ONNX Runtime allows several threads to use it.
+    """
+    with _loading:
+        return _checked_model(storage.resolve(model_path(ref.version)), ref.sha256, threads)
 
 
 def read_optical(storage: Storage, path: str) -> s2.S2Composite:
@@ -200,10 +214,11 @@ class Composites:
             mixed_geometry=False,
             newest=view.newest.date() if view.newest else None,
         )
-        layers = [view.bands[b] for b in s2.BANDS]
-        layers += [view.obs_count, view.smoke_suspect.astype(np.uint16)]
-        # No nodata value: 0 is a real reflectance, the view count says where there is data.
-        self._keep(entry, np.stack(layers), nodata=None)
+        if all(b in view.bands for b in s2.BANDS):  # recovery loads only what it needs
+            layers = [view.bands[b] for b in s2.BANDS]
+            layers += [view.obs_count, view.smoke_suspect.astype(np.uint16)]
+            # No nodata value: 0 is a real reflectance, the view count says where there is data.
+            self._keep(entry, np.stack(layers), nodata=None)
         return view, entry
 
     def radar(self, window: Window, orbit: int | None) -> tuple[FloatArray, CachedComposite]:
