@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from terrascan.pipeline.storage import COG_OPTIONS, Layer, Storage, job_path
 
 CLASSES = (1, 2, 3, 4, 5)
 SURE_PERCENT = 50  # below it a pixel is uncertain
+FOREST = 10  # WorldCover class "tree cover"
 PIXEL_KM2 = PIXEL_SIZE_M**2 / 1e6
 READERS = 16  # files read at the same time
 
@@ -34,6 +36,7 @@ class TileFiles:
     source: str
     before: str | None = None
     after: str | None = None
+    land: str | None = None  # WorldCover classes
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ class MergeOutput:
     paths: dict[Layer, str]
     stats: dict[int, tuple[float, float]]  # class: (area, uncertain area) in km2
     polygons: list[tuple[int, bytes]] = field(default_factory=list)  # burned classes, lon/lat
+    # (WorldCover class, severity class): (area, uncertain area) in km2. Only what is there.
+    land: dict[tuple[int, int], tuple[float, float]] = field(default_factory=dict)
 
 
 PHOTOS: tuple[Layer, ...] = ("before", "after")
@@ -66,12 +71,20 @@ def _layers(spec: MergeSpec) -> Iterator[Layer]:
     if "s2" in spec.sensors:
         # Results from before there were photos do not have them.
         yield from (p for p in PHOTOS if all(getattr(t, p) is not None for t in spec.tiles))
+    if _has_land(spec):
+        yield "forest"
+
+
+def _has_land(spec: MergeSpec) -> bool:
+    """Results from before ADR 0031 do not have the kind of land."""
+    return all(t.land is not None for t in spec.tiles)
 
 
 def merge_rasters(spec: MergeSpec) -> MergeOutput:
     """Write jobs/{id}/{layer}.tif. A missing tile stays empty.
 
     Classes are clipped to the area. Photos are not: the surroundings help to compare them.
+    The forest layer is the best-available one, only where there are trees.
     """
     storage = Storage(Path(spec.storage))
     area = shapely.from_wkb(spec.area_wkb)
@@ -94,34 +107,41 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
         "compress": "DEFLATE",
         "SPARSE_OK": True,  # a long thin job has far more empty tiles than full ones
     }
-    counts = np.zeros((2, max(CLASSES) + 1), np.int64)
+    counts = np.zeros((2, 256, max(CLASSES) + 1), np.int64)  # unsure, land, severity class
+    has_land = _has_land(spec)
+
+    def read(files: TileFiles, layer: Layer) -> tuple[NDArray[np.uint8], NDArray[np.uint8] | None]:
+        """The layer of a tile, and the kind of land where it is needed."""
+        path = files.best if layer == "forest" else getattr(files, layer)
+        needed = files.land is not None and has_land and layer in ("best", "forest")
+        land = storage.read_raster(files.land)[0] if needed and files.land else None
+        return storage.read_raster(path), land
+
     paths: dict[Layer, str] = {}
     polygons: list[tuple[int, bytes]] = []
     for layer in _layers(spec):
         paths[layer] = job_path(spec.job_id, layer)
         final = storage.temporary(paths[layer])
-        files = {tile: getattr(t, layer) for tile, t in tiles.items()}
-        if None in files.values():
+        if layer != "forest" and any(getattr(t, layer) is None for t in tiles.values()):
             raise RuntimeError(f"a tile has no {layer} layer")
         try:
             # Opening a file on network storage is mostly waiting, so read several at once.
             with MemoryFile() as memory, ThreadPoolExecutor(READERS) as pool:
                 bands = 3 if layer in PHOTOS else 2
                 with memory.open(**profile | {"count": bands}) as out:
-                    for tile, raw in zip(
-                        files, pool.map(storage.read_raster, files.values()), strict=True
-                    ):
+                    found = pool.map(partial(read, layer=layer), tiles.values())
+                    for tile, (raw, land) in zip(tiles, found, strict=True):
                         data = raw if layer in PHOTOS else _clipped(raw, tile, area)
+                        if layer == "forest":
+                            data = np.where(land == FOREST, data, 0).astype(np.uint8)
                         minx, _, _, maxy = tile_bounds(tile)
                         column = round((minx - left) / PIXEL_SIZE_M)
                         row = round((top - maxy) / PIXEL_SIZE_M)
                         out.write(data, window=PixelWindow(column, row, TILE_SIZE_PX, TILE_SIZE_PX))
                         if layer == "best":
-                            sure = data[1] >= SURE_PERCENT
-                            for index, group in enumerate((sure, ~sure)):
-                                counts[index] += np.bincount(
-                                    data[0][group], minlength=counts.shape[1]
-                                )
+                            unsure = (data[1] < SURE_PERCENT).astype(np.intp)
+                            kind = np.zeros_like(data[0]) if land is None else land
+                            np.add.at(counts, (unsure, kind, data[0]), 1)
                 with memory.open() as mosaic:
                     if layer == "best":
                         polygons = severity_polygons(mosaic.read(1), mosaic.transform, spec.epsg)
@@ -131,9 +151,19 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
             final.unlink(missing_ok=True)
     return MergeOutput(
         paths,
-        {c: (counts[0, c] * PIXEL_KM2, counts[1, c] * PIXEL_KM2) for c in CLASSES},
+        {c: _areas(counts[:, :, c].sum(axis=1)) for c in CLASSES},
         polygons,
+        {
+            (int(kind), int(c)): _areas(counts[:, kind, c])
+            for kind, c in np.argwhere(counts.any(axis=0))
+            if kind and c
+        },
     )
+
+
+def _areas(pixels: NDArray[np.int64]) -> tuple[float, float]:
+    """Area and uncertain area in km2."""
+    return float(pixels[0] * PIXEL_KM2), float(pixels[1] * PIXEL_KM2)
 
 
 def _clipped(data: NDArray[np.uint8], tile: TileId, area: shapely.Geometry) -> NDArray[np.uint8]:
