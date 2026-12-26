@@ -13,7 +13,7 @@ from geoalchemy2.shape import from_shape, to_shape
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pyproj import Transformer
 from shapely.geometry import MultiPolygon, box, mapping
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from terrascan.api.area import AreaGeometry, check_area
@@ -41,7 +41,7 @@ from terrascan.telemetry import current_trace, tracer
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["jobs"])
 
-FINISHED = ("succeeded", "partial", "failed")
+FINISHED = ("succeeded", "partial", "failed", "cancelled")
 MODEL_OF_SENSOR = {"s2": "sev", "s1": "sar"}
 # Any fixed number. Job creation holds this lock, so the limits are counted one at a time.
 _CREATE_LOCK = 5_600_001
@@ -108,6 +108,7 @@ _TILE_STATUS: dict[str, Literal["waiting", "running", "done", "failed"]] = {
     "claimed": "running",
     "done": "done",
     "dead": "failed",
+    "cancelled": "waiting",  # nobody will work on it. The status of the job says why.
 }
 
 
@@ -306,6 +307,31 @@ def start_job(
 def get_job(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> JobOut:
     with sessions() as db:
         return describe(db, owned_job(db, job_id, user))
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> JobOut:
+    """Stop a job. What is finished stays in the cache, so the same job later starts from there.
+
+    Workers notice it within seconds. A job that has already ended does not change.
+    """
+    with sessions() as db, db.begin():
+        job = owned_job(db, job_id, user)
+        # First the tasks and then the job, the same order as in the worker.
+        db.execute(
+            update(JobTile)
+            .where(JobTile.job_id == job.id, JobTile.status.in_(("pending", "retry", "claimed")))
+            .values(status="cancelled", lease_until=None)
+        )
+        db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.user_id == user.id, Job.status.not_in(FINISHED))
+            .values(status="cancelled", finished_at=func.now(), merge_lease_until=None)
+        )
+        db.refresh(job)
+        with job_context(job.id):
+            logger.info("job stopped by the user, or already over: %s", job.status)
+        return describe(db, job)
 
 
 UNBURNED = 1
