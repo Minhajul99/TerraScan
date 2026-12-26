@@ -39,7 +39,7 @@ export function RecoveryChart({ series, colours }: { series: RecoveryYear[]; col
     ),
   }));
   const ticks = marks(series.flatMap(({ recovery_index }) => recovery_index ?? []));
-  const text = { fill: INK, fontSize: 13 };
+  const text = { fill: INK, fontSize: "0.8125rem" };
   return (
     <>
       <div className="chart">
