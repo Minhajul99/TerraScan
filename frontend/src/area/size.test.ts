@@ -1,6 +1,6 @@
 import type { Polygon } from "geojson";
 
-import { areaKm2 } from "./size";
+import { areaKm2, measuresOf } from "./size";
 
 const box = (w: number, s: number, e: number, n: number) => [
   [w, s],
@@ -24,4 +24,14 @@ test("does not depend on the drawing direction, and leaves holes out", () => {
   const hole = box(-53.2, 47.7, -53.15, 47.8);
   expect(areaKm2({ type: "Polygon", coordinates: [outer, hole] })).toBeCloseTo(plain / 2, 1);
   expect(areaKm2({ type: "MultiPolygon", coordinates: [[outer], [outer]] })).toBeCloseTo(plain * 2);
+});
+
+test("measures the sides, the edge and the middle", () => {
+  // pyproj.Geod gives 7.50 km across the middle of this box and 11.12 km for its west side.
+  const found = measuresOf({ type: "Polygon", coordinates: [box(-53.2, 47.7, -53.1, 47.8)] });
+  expect(found.widthKm).toBeCloseTo(7.5, 1);
+  expect(found.heightKm).toBeCloseTo(11.1, 1);
+  expect(found.edgeKm).toBeCloseTo(2 * (found.widthKm + found.heightKm), 1);
+  expect(found.centre.lon).toBeCloseTo(-53.15);
+  expect(found.centre.lat).toBeCloseTo(47.75);
 });
