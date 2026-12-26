@@ -12,6 +12,7 @@ import {
 import type { RecoveryYear } from "../api/types";
 import { FIREWEED, INK } from "../map/colours";
 import type { Colours } from "./colours";
+import { TermTip } from "../Tip";
 import { Swatch } from "./Swatch";
 
 const index = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -97,9 +98,15 @@ export function RecoveryChart({ series, colours }: { series: RecoveryYear[]; col
                 <th scope="col">Summer</th>
                 <th scope="col">Class</th>
                 <th scope="col">Recovery</th>
-                <th scope="col">NDVI</th>
-                <th scope="col">NBR</th>
-                <th scope="col">Clear view</th>
+                <th scope="col">
+                  NDVI <TermTip term="ndvi" />
+                </th>
+                <th scope="col">
+                  NBR <TermTip term="nbr" />
+                </th>
+                <th scope="col">
+                  Clear view <TermTip term="clear" />
+                </th>
               </tr>
             </thead>
             <tbody>
