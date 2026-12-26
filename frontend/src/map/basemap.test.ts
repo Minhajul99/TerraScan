@@ -25,8 +25,8 @@ test("credits the sources, as their licences ask", () => {
 
 test("shows one background at a time, always with the place names", () => {
   expect(BACKGROUNDS.map(({ name }) => visible(name))).toEqual([
-    ["land", "names"],
     ["street", "names"],
+    ["land", "names"],
     ["satellite", "names"],
   ]);
 });
@@ -35,8 +35,8 @@ test("changes the background of a map", () => {
   const setLayoutProperty = jest.fn();
   showBackground({ setLayoutProperty } as never, "satellite");
   expect(setLayoutProperty.mock.calls).toEqual([
-    ["land", "visibility", "none"],
     ["street", "visibility", "none"],
+    ["land", "visibility", "none"],
     ["satellite", "visibility", "visible"],
   ]);
 });

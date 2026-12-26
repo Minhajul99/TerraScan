@@ -27,8 +27,8 @@ function canada(name: string, maxzoom: number): RasterSourceSpecification {
 
 /** What can lie under the results. The year is there because newer fires are not in the images. */
 export const BACKGROUNDS = [
-  { name: "plain", title: "Plain", layer: "land" },
   { name: "street", title: "Street", layer: "street" },
+  { name: "plain", title: "Plain", layer: "land" },
   { name: "satellite", title: "Satellite 2024", layer: "satellite" },
 ] as const;
 
