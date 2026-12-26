@@ -36,6 +36,7 @@ WORKER_RIGHTS = {
     "tile_results": ADD,
     "results": ALL,
     "severity_stats": ALL,
+    "land_stats": ALL,
     "severity_polygons": ALL,
     "affected_assets": ALL,
     "recovery": ALL,

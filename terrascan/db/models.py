@@ -348,6 +348,7 @@ class TileResult(Base):
     source_path: Mapped[str]
     before_path: Mapped[str | None]  # true colour, only with the optical sensor
     after_path: Mapped[str | None]
+    land_path: Mapped[str | None]  # WorldCover classes (ADR 0031)
     pre_fallback: Mapped[bool] = mapped_column(server_default=text("false"))
     mixed_geometry: Mapped[bool] = mapped_column(server_default=text("false"))
     s1_newest: Mapped[date | None]
@@ -374,6 +375,7 @@ class Result(Base):
     source_path: Mapped[str]
     before_path: Mapped[str | None]  # true colour, only with the optical sensor
     after_path: Mapped[str | None]
+    forest_path: Mapped[str | None]  # best available, only where there are trees (ADR 0031)
     exposure: Mapped[str | None]  # empty until the exposure step is over
     osm_date: Mapped[date | None]  # the data that the exposure step used
     msft_date: Mapped[date | None]
@@ -389,6 +391,25 @@ class SeverityStat(Base):
     )
 
     job_id: Mapped[uuid.UUID] = _job_id(primary_key=True)
+    severity_class: Mapped[int] = mapped_column("class", primary_key=True, autoincrement=False)
+    area_km2: Mapped[float]
+    uncertain_km2: Mapped[float]
+
+
+class LandStat(Base):
+    """Area per kind of land and class of a job (ADR 0031). Only pairs that occur."""
+
+    __tablename__ = "land_stats"
+    __table_args__ = (
+        CheckConstraint(
+            "land IN (10, 20, 30, 40, 50, 60, 70, 90, 95, 100)", name="ck_land_stats_land"
+        ),
+        CheckConstraint(_CLASS, name="ck_land_stats_class"),
+        CheckConstraint("area_km2 >= 0 AND uncertain_km2 >= 0", name="ck_land_stats_area"),
+    )
+
+    job_id: Mapped[uuid.UUID] = _job_id(primary_key=True)
+    land: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)  # WorldCover class
     severity_class: Mapped[int] = mapped_column("class", primary_key=True, autoincrement=False)
     area_km2: Mapped[float]
     uncertain_km2: Mapped[float]
