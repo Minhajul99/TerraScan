@@ -27,7 +27,7 @@ from terrascan.db.models import Result
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["layers"])
 
-LayerName = Literal["best", "severity", "radar", "source", "before", "after"]
+LayerName = Literal["best", "severity", "radar", "source", "before", "after", "forest"]
 MIN_ZOOM, MAX_ZOOM = 5, 18
 DATA_ROOT = "file:///data"  # where TiTiler sees the storage folder
 
@@ -66,6 +66,7 @@ def _severity_legend(*classes: int) -> list[LegendEntry]:
 
 _LAYERS: dict[LayerName, tuple[str, list[LegendEntry]]] = {
     "best": ("Best available", _severity_legend(1, 2, 3, 4, 5)),
+    "forest": ("Forest only", _severity_legend(1, 2, 3, 4, 5)),
     "severity": ("Burn severity (optical)", _severity_legend(1, 2, 3, 4)),
     "radar": (
         "Burned area (radar)",
@@ -104,6 +105,7 @@ def _paths(sessions: Sessions, job_id: uuid.UUID, user: CurrentUser) -> dict[Lay
         result = db.scalars(select(Result).where(Result.job_id == job.id)).one()
     found: dict[LayerName, str | None] = {
         "best": result.best_path,
+        "forest": result.forest_path,
         "severity": result.severity_path,
         "radar": result.radar_path,
         "source": result.source_path,
