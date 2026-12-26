@@ -20,9 +20,9 @@ from starlette.concurrency import run_in_threadpool
 from terrascan.api.auth import CurrentUser, MapUser, SignedIn
 from terrascan.api.db import Db, Sessions
 from terrascan.api.errors import ApiError
-from terrascan.api.jobs import ready_job
+from terrascan.api.jobs import owned_job, ready_job
 from terrascan.api.wording import CLASS_LABELS, DISCLAIMER
-from terrascan.db.models import Result
+from terrascan.db.models import RecoveryMap, Result
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["layers"])
@@ -95,6 +95,13 @@ def _drawing(legend: list[LegendEntry]) -> dict[str, Any]:
     return {"bidx": 1, "colormap": colours, "resampling": "nearest", "reproject": "nearest"}
 
 
+GREENNESS = [
+    LegendEntry(value=1, label="Hardly any green", colour="#8a5a44"),
+    LegendEntry(value=2, label="Some green", colour="#d9b45b"),
+    LegendEntry(value=3, label="Mostly green", colour="#8fc05a"),
+    LegendEntry(value=4, label="Like the forest nearby", colour="#1d7d4f"),
+]
+
 _DRAWING = {name: _drawing(legend) for name, (_, legend) in _LAYERS.items()}
 
 
@@ -156,18 +163,60 @@ async def get_map_tile(
     user: MapUser,
     request: Request,
 ) -> Response:
-    if x >= 2**z or y >= 2**z:
-        raise ApiError(404, "not_found", "There is no such map tile.")
     paths = await run_in_threadpool(_paths, sessions, job_id, user)
     if layer not in paths:
         raise ApiError(404, "not_found", "This job does not have that layer.")
+    return await _picture(request, paths[layer], _DRAWING[layer], z, x, y)
+
+
+def _recovery_path(sessions: Sessions, job_id: uuid.UUID, year: int, user: CurrentUser) -> str:
+    """The map of one year of a recovery job. The owner check comes first."""
+    with sessions() as db:
+        job = owned_job(db, job_id, user)
+        path = db.scalar(
+            select(RecoveryMap.path).where(RecoveryMap.job_id == job.id, RecoveryMap.year == year)
+        )
+    if path is None:
+        raise ApiError(404, "not_found", "There is no recovery map of that year.")
+    return path
+
+
+@router.get(
+    "/jobs/{job_id}/recovery/{year}/tiles/{z}/{x}/{y}",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/png": {}}, "description": "Map tile"},
+        204: {"description": "Nothing here"},
+    },
+)
+async def get_recovery_tile(
+    job_id: uuid.UUID,
+    year: Annotated[int, Path(ge=2017, le=2100)],
+    z: Annotated[int, Path(ge=0, le=MAX_ZOOM)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+    sessions: Db,
+    user: MapUser,
+    request: Request,
+) -> Response:
+    """How green the burned ground is in one summer. job_id is the recovery job."""
+    path = await run_in_threadpool(_recovery_path, sessions, job_id, year, user)
+    return await _picture(request, path, _drawing(GREENNESS), z, x, y)
+
+
+async def _picture(
+    request: Request, path: str, drawing: dict[str, Any], z: int, x: int, y: int
+) -> Response:
+    """One map tile of a file, drawn by TiTiler. path comes from our database."""
+    if x >= 2**z or y >= 2**z:
+        raise ApiError(404, "not_found", "There is no such map tile.")
     client: httpx.AsyncClient | None = request.app.state.titiler
     if client is None:
         raise ApiError(503, "no_map", "Map layers are not available right now.")
     try:
         answer = await client.get(
             f"/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
-            params={"url": f"{DATA_ROOT}/{paths[layer]}", **_DRAWING[layer]},
+            params={"url": f"{DATA_ROOT}/{path}", **drawing},
         )
     except httpx.HTTPError as error:
         logger.error("map tile failed: %s", type(error).__name__)
