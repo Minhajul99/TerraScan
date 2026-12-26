@@ -44,10 +44,17 @@ The main flow shows images from before and after the fire, and Grad-CAM for one 
 
 - Every step of the panel has the same order: the way back, the title, the groups of the step, and the main button. The main button stays in view, except on very low screens. The suggested days and the models are shown in short, and the fields and versions unfold.
 
+**Header and help** (added 25 December 2026, after a user found it hard to get information from the page)
+
+- A header over the whole page has the name, the three steps with the one of now marked, and "How it works".
+- The results start with the main answers: how much burned, with the disclaimer, and then two cards for the forest and for property (ADR 0031). One sentence says it in plain words, for example "Most plants are gone on 40% of the burned ground", and also how much was hidden by clouds or smoke. The details are in the tabs below. The app therefore asks for the buildings at once, not only when their tab opens.
+- The map key and the note at a clicked place say in a few words what a severity class means on the ground, such as "Most plants are gone". The radar layer has other classes, so it does not use these words.
+- A question mark explains each technical word, with the mouse, the keyboard or a tap. "How it works" lists the same words. All these texts are in `frontend/src/terms.ts`.
+
 **Small screens**
 
 - An upright phone or tablet, up to 52rem wide: the map stays at the top and the panel scrolls under it. Everything else, also a phone on its side: the panel is beside the map.
-- On a small map the key moves to the top and loses its list of colours. The panel has the same classes and colours.
+- On a small map the key moves to the top and loses its list of colours. The panel has the same classes and colours. On the smallest phones the note at a clicked place leaves out the coordinates.
 - `e2e/responsive.spec.ts` checks eight screen sizes, from 320 × 568 to 2560 × 1440, with made-up answers. It needs no services, so the CI runs it.
 
 **Security headers**
