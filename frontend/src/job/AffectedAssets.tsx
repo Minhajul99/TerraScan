@@ -1,11 +1,24 @@
 import type { Assets } from "../api/types";
+import { TermTip } from "../Tip";
 import { day, measure, whole } from "../words";
+import { Mark } from "./Mark";
 
-const REASONS = {
+export const REASONS = {
   outside_region: "Buildings and roads are only known for Newfoundland and Labrador so far.",
   no_assets: "The building and road data is not loaded, so nobody has looked.",
   failed: "Looking up the buildings and roads did not work. The burn map itself is complete.",
 };
+
+/** "203 buildings and 12.3 km of road" */
+export function countOf({ buildings, roads }: Assets, likelihood: string): string {
+  const count = buildings
+    .filter((b) => b.likelihood === likelihood)
+    .reduce((sum, b) => sum + b.count, 0);
+  const km = roads
+    .filter((r) => r.likelihood === likelihood)
+    .reduce((sum, r) => sum + r.length_km, 0);
+  return `${count === 1 ? "1 building" : `${whole(count)} buildings`} and ${measure(km)} km of road`;
+}
 
 /** Buildings and roads on burned ground. Low severity stands apart: it is less certain. */
 export function AffectedAssets({ found }: { found: Assets }) {
@@ -33,19 +46,19 @@ export function AffectedAssets({ found }: { found: Assets }) {
 function Group({ likelihood, found }: { likelihood: string; found: Assets }) {
   const buildings = found.buildings.filter((b) => b.likelihood === likelihood);
   const roads = found.roads.filter((r) => r.likelihood === likelihood);
-  const total = buildings.reduce((sum, { count }) => sum + count, 0);
-  const km = roads.reduce((sum, { length_km }) => sum + length_km, 0);
+  const isLikely = likelihood === "likely affected";
   const id = likelihood.replace(" ", "-");
   const classes = new Map([...buildings, ...roads].map((c) => [c.severity_class, c.label]));
   return (
     <section aria-labelledby={id}>
-      <h3 id={id}>
-        <span className={`swatch ${id}`} aria-hidden />
-        {likelihood === "likely affected" ? "Likely affected" : "Possibly affected"}
-      </h3>
-      <p className="answer">
-        {total === 1 ? "1 building" : `${whole(total)} buildings`} and {measure(km)} km of road
-      </p>
+      <div className="heading">
+        <h3 id={id}>
+          <Mark likely={isLikely} />
+          {isLikely ? "Likely affected" : "Possibly affected"}
+        </h3>
+        <TermTip term={isLikely ? "likely" : "possibly"} />
+      </div>
+      <p className="answer">{countOf(found, likelihood)}</p>
       {classes.size > 1 && (
         <table className="numbers">
           <thead>
@@ -74,7 +87,7 @@ function Group({ likelihood, found }: { likelihood: string; found: Assets }) {
           </tbody>
         </table>
       )}
-      {likelihood === "possibly affected" && (
+      {!isLikely && (
         <p className="hint">These stand on ground that burned lightly, or may not have burned.</p>
       )}
     </section>
