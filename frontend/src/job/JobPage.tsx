@@ -5,21 +5,26 @@ import type { Assets, Explanation, Job, LayerList, Severity } from "../api/types
 import { useApi } from "../api/useApi";
 import { useJob } from "../api/useJob";
 import { useSend } from "../api/useSend";
-import { boundsOf } from "../map/layers";
+import { boundsOf } from "../map/bounds";
 import { MapView } from "../map/MapView";
 import type { Square } from "../map/resultLayers";
 import { Facts } from "../Facts";
 import { Sheet } from "../Sheet";
 import { StepHeading } from "../StepHeading";
+import { TermTip } from "../Tip";
 import { Tabs } from "../Tabs";
 import { day } from "../words";
 import { AffectedAssets } from "./AffectedAssets";
 import { BurnedArea } from "./BurnedArea";
 import { coloursOf } from "./colours";
 import { type Asked, ExplainPanel } from "./ExplainPanel";
+import { ForestCard } from "./ForestCard";
+import { Here } from "./Here";
 import { MapKey } from "./MapKey";
 import { Progress } from "./Progress";
+import { PropertyCard } from "./PropertyCard";
 import { RecoveryPanel } from "./RecoveryPanel";
+import { Summary } from "./Summary";
 
 type Tab = "area" | "assets" | "recovery" | "explain";
 
@@ -37,14 +42,14 @@ export function JobPage({ id, title, onBack }: Props) {
   const { job, problem, lost } = useJob(id);
   const ready = job?.status === "succeeded" || job?.status === "partial";
   const [tab, setTab] = useState<Tab>("area");
-  const [wantsAssets, setWantsAssets] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [marking, setMarking] = useState(true);
   const [comparing, setComparing] = useState(false);
   const [asked, setAsked] = useState<Asked>({ tile: null, severity: HIGH });
 
   const layers = useApi<LayerList>(ready ? { path: `/jobs/${id}/layers` } : null);
   const severity = useApi<Severity>(ready ? { path: `/jobs/${id}/severity` } : null);
-  const assets = useApi<Assets>(ready && wantsAssets ? { path: `/jobs/${id}/assets` } : null);
+  const assets = useApi<Assets>(ready ? { path: `/jobs/${id}/assets` } : null);
   const explaining = useSend<Explanation>();
 
   const colours = useMemo(() => coloursOf(layers.data), [layers.data]);
@@ -71,13 +76,10 @@ export function JobPage({ id, title, onBack }: Props) {
     [job, ready, tab, asked.tile],
   );
 
-  function open(name: Tab) {
-    setTab(name);
-    if (name === "assets") setWantsAssets(true);
-  }
+  const marked = marking && tab !== "explain" ? (assets.data?.assets ?? null) : null;
 
   const tabs: { name: Tab; title: string }[] = [
-    { name: "area", title: "Area" },
+    { name: "area", title: "Severity" },
     { name: "assets", title: "Buildings" },
     { name: "recovery", title: "Recovery" },
   ];
@@ -110,7 +112,28 @@ export function JobPage({ id, title, onBack }: Props) {
       )}
       {job && ready && (
         <>
-          <p className="disclaimer">{job.disclaimer}</p>
+          <Summary severity={severity.data} disclaimer={job.disclaimer} />
+          {severity.data && (
+            <ForestCard
+              severity={severity.data}
+              colours={colours}
+              alone={layerOf("forest") ? shown?.name === "forest" : null}
+              onAlone={(alone) => {
+                setChosen(alone ? "forest" : null);
+              }}
+            />
+          )}
+          {assets.data && (
+            <PropertyCard
+              assets={assets.data}
+              land={severity.data?.land ?? []}
+              marked={marked !== null}
+              onMark={setMarking}
+            />
+          )}
+          {tab !== "explain" && (
+            <p className="hint">Click a place on the map to see what was found there.</p>
+          )}
           {job.tiles_failed > 0 && (
             <p>
               {job.tiles_failed} of {job.tiles_total} squares did not work. The map has a gap there.
@@ -122,7 +145,7 @@ export function JobPage({ id, title, onBack }: Props) {
               of year.
             </p>
           )}
-          <Tabs label="Results" tabs={tabs} open={tab} onOpen={open}>
+          <Tabs label="Results" tabs={tabs} open={tab} onOpen={setTab}>
             {tab === "area" && (
               <>
                 {severity.error && <Problem error={severity.error} retry={severity.retry} />}
@@ -162,6 +185,7 @@ export function JobPage({ id, title, onBack }: Props) {
 
   return (
     <Sheet
+      step={3}
       panel={panel}
       map={
         <>
@@ -174,7 +198,12 @@ export function JobPage({ id, title, onBack }: Props) {
             onSquare={(tile) => {
               if (tab === "explain") setAsked({ ...asked, tile });
             }}
-            assets={tab === "assets" ? (assets.data?.assets ?? null) : null}
+            describe={
+              layers.data && tab !== "explain"
+                ? (place) => <Here place={place} layers={layers.data?.layers ?? []} />
+                : null
+            }
+            assets={marked}
             heat={tab === "explain" ? (explaining.data ?? null) : null}
           />
           {layers.error && <Problem error={layers.error} retry={layers.retry} />}
@@ -182,6 +211,7 @@ export function JobPage({ id, title, onBack }: Props) {
             <MapKey
               layers={layers.data.layers}
               shown={shown}
+              marked={(marked?.features.length ?? 0) > 0}
               onShow={setChosen}
               comparing={comparable ? comparing : null}
               onCompare={setComparing}
@@ -210,7 +240,11 @@ function squaresOf(job: Job, ready: boolean, tile: string | null | undefined): S
 /** Where the result comes from. */
 function Origin({ job }: { job: Job }) {
   return (
-    <>
+    <section aria-labelledby="origin">
+      <div className="heading">
+        <h3 id="origin">Where this map comes from</h3>
+        <TermTip term="newest" />
+      </div>
       <Facts
         rows={[
           ["Newest optical image", job.s2_newest && day(job.s2_newest)],
@@ -227,6 +261,6 @@ function Origin({ job }: { job: Job }) {
           ]}
         />
       </details>
-    </>
+    </section>
   );
 }

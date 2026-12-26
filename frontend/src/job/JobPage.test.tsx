@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 
 import { ApiError } from "../api/client";
 import type { Assets, Explanation, Job, LayerList, Recovery, Severity } from "../api/types";
-import type { MapViewProps } from "../map/MapView";
+import { classAt } from "../map/classAt";
+import type { MapViewProps, Place } from "../map/MapView";
 import { answer, Stream } from "../test/api";
 import { JobPage } from "./JobPage";
 
+jest.mock("../map/classAt");
 let map: MapViewProps;
 jest.mock("../map/MapView", () => ({
   MapView: (props: MapViewProps) => {
@@ -67,6 +69,7 @@ const layer = (name: string, title: string, colours = legend) => ({
 const layers: LayerList = {
   layers: [
     layer("best", "Best available"),
+    layer("forest", "Forest only"),
     layer("before", "Photo before the fire", []),
     layer("after", "Photo after the fire", []),
   ],
@@ -77,6 +80,27 @@ const severity: Severity = {
     { severity_class: 2, label: "Low severity", area_km2: 1.04, uncertain_km2: 0.5 },
     { severity_class: 4, label: "High severity", area_km2: 20, uncertain_km2: 0 },
   ],
+  land: [
+    {
+      land: 10,
+      label: "Forest",
+      classes: [
+        { severity_class: 2, label: "Low severity", area_km2: 4, uncertain_km2: 0 },
+        { severity_class: 4, label: "High severity", area_km2: 12, uncertain_km2: 0 },
+      ],
+    },
+    {
+      land: 90,
+      label: "Wetland",
+      classes: [{ severity_class: 4, label: "High severity", area_km2: 3, uncertain_km2: 0 }],
+    },
+    {
+      land: 50,
+      label: "Built-up land",
+      classes: [{ severity_class: 4, label: "High severity", area_km2: 0.7, uncertain_km2: 0 }],
+    },
+  ],
+  land_is_later: false,
 };
 const assets: Assets = {
   exposure: "available",
@@ -89,7 +113,16 @@ const assets: Assets = {
   roads: [
     { severity_class: 4, label: "High severity", likelihood: "likely affected", length_km: 12.34 },
   ],
-  assets: { type: "FeatureCollection", features: [] },
+  assets: {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [[[-53, 47.7], [-52.9, 47.7], [-53, 47.8], [-53, 47.7]]] },
+        properties: { asset_type: "building", severity_class: 4 },
+      },
+    ],
+  },
   truncated: false,
   osm_date: "2026-12-23",
   msft_date: null,
@@ -132,6 +165,7 @@ test("shows how far the job is, on the page and on the map", async () => {
 test("shows the area of each class, with the disclaimer and where it comes from", async () => {
   open([done]);
   expect(await screen.findByText("About 21.0 km² burned.")).toBeVisible();
+  expect(screen.getByText("Most plants are gone on 95% of the burned ground.")).toBeVisible();
   const row = screen.getByRole("row", { name: /High severity/ });
   expect(row).toHaveTextContent("20.0 km²");
   expect(screen.getByText(/Another 0\.5 km² is uncertain/)).toBeVisible();
@@ -140,17 +174,72 @@ test("shows the area of each class, with the disclaimer and where it comes from"
   expect(screen.getByText("Aug 20, 2025")).toBeVisible();
   expect(screen.getByText("sev-1")).not.toBeVisible();
   fireEvent.click(screen.getByText("Models and version"));
-  for (const text of ["sev-1", "sar-1", "3"]) expect(screen.getByText(text)).toBeVisible();
+  const origin = within(screen.getByRole("region", { name: "Where this map comes from" }));
+  for (const text of ["sev-1", "sar-1", "3"]) expect(origin.getByText(text)).toBeVisible();
   expect(map.picture?.layer.name).toBe("best");
   // The photos cover whole squares, which reach further than the burned area.
   expect(map.picture?.bounds).toEqual([-53.03, 47.7, -53, 47.72]);
   expect(map.squares).toEqual([]);
 });
 
+test("tells what burned in the forest, and can show only that", async () => {
+  open([done]);
+  const card = within(await screen.findByRole("region", { name: "Forest" }));
+  expect(card.getByText("16.0 km² of forest burned")).toBeVisible();
+  expect(card.getByText("Most plants are gone on 75% of the burned forest.")).toBeVisible();
+  fireEvent.click(card.getByText("Other land that burned"));
+  expect(card.getByText("Wetland").nextElementSibling).toHaveTextContent("3.0 km²");
+  expect(card.queryByText(/from 2021/)).not.toBeInTheDocument();
+  const only = card.getByRole("button", { name: "Only forest on the map" });
+  fireEvent.click(only);
+  expect(map.picture?.layer.name).toBe("forest");
+  expect(only).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(only);
+  expect(map.picture?.layer.name).toBe("best");
+});
+
+test("says when the land map can miss forest that burned", async () => {
+  open([done], { [`/jobs/${ID}/severity`]: { ...severity, land_is_later: true } });
+  expect(await screen.findByText(/The land map is from 2021/)).toBeVisible();
+});
+
+test("a result from before there were kinds of land says so", async () => {
+  open([done], {
+    [`/jobs/${ID}/severity`]: { ...severity, land: [] },
+    [`/jobs/${ID}/layers`]: { layers: [layer("best", "Best available")] },
+  });
+  expect(await screen.findByText(/does not know the kind of land yet/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Only forest/ })).not.toBeInTheDocument();
+});
+
+test("marks the buildings and roads, and never says that they are gone", async () => {
+  open([done]);
+  const card = within(await screen.findByRole("region", { name: "Property" }));
+  expect(card.getByText("203 buildings and 12.3 km of road")).toBeVisible();
+  expect(card.getByText("1 building and 0.0 km of road")).toBeVisible();
+  expect(card.getByText("0.7 km² of built-up land burned.")).toBeVisible();
+  expect(card.getByText(/Nobody has checked the buildings themselves/)).toBeVisible();
+  const key = within(screen.getByRole("region", { name: "Map key" }));
+  expect(map.assets).toBe(assets.assets);
+  expect(key.getByText("Likely affected building")).toBeVisible();
+  fireEvent.click(card.getByRole("button", { name: "Mark them on the map" }));
+  expect(map.assets).toBeNull();
+  expect(key.queryByText("Likely affected building")).not.toBeInTheDocument();
+});
+
+test("outside the region it still tells about built-up land", async () => {
+  const outside = { ...assets, exposure: "not_available", reason: "outside_region", buildings: [], roads: [] };
+  open([done], { [`/jobs/${ID}/assets`]: outside });
+  const card = within(await screen.findByRole("region", { name: "Property" }));
+  expect(card.getByText(/only known for Newfoundland and Labrador/)).toBeVisible();
+  expect(card.getByText("0.7 km² of built-up land burned.")).toBeVisible();
+});
+
 test("switches the layer and compares it with the photo before the fire", async () => {
   open([done]);
   const key = within(await screen.findByRole("region", { name: "Map key" }));
   expect(key.getByText("High severity")).toBeVisible();
+  expect(key.getByText("Most plants are gone")).toBeVisible();
   expect(map.before).toBeNull();
   fireEvent.click(key.getByRole("checkbox", { name: /Compare/ }));
   expect(map.before?.layer.name).toBe("before");
@@ -161,6 +250,41 @@ test("switches the layer and compares it with the photo before the fire", async 
   fireEvent.change(key.getByLabelText("Map shows"), { target: { value: "before" } });
   expect(map.before).toBeNull(); // nothing to compare it with
   expect(key.queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
+test.each([
+  [{ 4: 0.01, 2: 20 }, "Most plants are gone on under 1% of the burned ground."],
+  [
+    { 4: 5, 5: 15 },
+    "Most plants are gone on 25% of the burned ground. On 75% of it, clouds or smoke hid how badly it burned.",
+  ],
+  [{ 5: 20 }, "Clouds or smoke hid how badly it burned."],
+  [{ 1: 9, 2: 20 }, "No place was found where most plants are gone."],
+])("says in one sentence how bad it is: %j", async (areas, sentence) => {
+  const classes = Object.entries(areas).map(([value, area_km2]) => ({
+    severity_class: Number(value),
+    label: `Class ${value}`,
+    area_km2,
+    uncertain_km2: 0,
+  }));
+  open([done], { [`/jobs/${ID}/severity`]: { ...severity, classes } });
+  expect(await screen.findByText(sentence)).toBeVisible();
+});
+
+test("says so when nothing burned", async () => {
+  const classes = [{ severity_class: 1, label: "Unburned", area_km2: 9, uncertain_km2: 0 }];
+  open([done], { [`/jobs/${ID}/severity`]: { ...severity, classes } });
+  expect(await screen.findByText("No burned ground was found.")).toBeVisible();
+  expect(screen.queryByText(/of the burned ground/)).not.toBeInTheDocument();
+});
+
+test("does not give the radar classes the meaning of the severity classes", async () => {
+  // In the radar layer, 2 is "Burned" and not "Low severity".
+  const radar = [{ value: 2, label: "Burned", colour: "#5b4bb7" }];
+  open([done], { [`/jobs/${ID}/layers`]: { layers: [layer("radar", "Radar only", radar)] } });
+  const key = within(await screen.findByRole("region", { name: "Map key" }));
+  expect(key.getByText("Burned")).toBeVisible();
+  expect(key.queryByText(/plants/)).not.toBeInTheDocument();
 });
 
 test("shows gaps, and warns about other seasons", async () => {
@@ -199,8 +323,8 @@ test("lists what is likely affected, and low severity apart", async () => {
   expect(screen.getByText(/OpenStreetMap of Dec 23, 2026/)).toBeVisible();
   expect(screen.getByText(DISCLAIMER)).toBeVisible();
   expect(map.assets).toEqual(assets.assets);
-  await openTab("Area");
-  expect(map.assets).toBeNull();
+  await openTab("Reasons");
+  expect(map.assets).toBeNull(); // the photo has to stay clear there
   await openTab("Buildings");
   expect(calls.filter(({ path }) => path.endsWith("/assets"))).toHaveLength(1);
 });
@@ -210,13 +334,15 @@ test("does not show unknown buildings as none", async () => {
     [`/jobs/${ID}/assets`]: { ...assets, exposure: "not_available", reason: "outside_region" },
   });
   await openTab("Buildings");
-  expect(await screen.findByText(/only known for Newfoundland and Labrador/)).toBeVisible();
+  const tab = within(screen.getByRole("tabpanel"));
+  expect(await tab.findByText(/only known for Newfoundland and Labrador/)).toBeVisible();
+  expect(screen.queryByText(/km of road/)).not.toBeInTheDocument();
   expect(screen.queryByText(/0 buildings/)).not.toBeInTheDocument();
 });
 
 test("the arrow keys go through the tabs", async () => {
   open([done]);
-  const first = await screen.findByRole("tab", { name: "Area" });
+  const first = await screen.findByRole("tab", { name: "Severity" });
   await screen.findByText(/km² burned/);
   fireEvent.keyDown(first, { key: "ArrowLeft" });
   const last = screen.getByRole("tab", { name: "Reasons" });
@@ -310,7 +436,7 @@ test("explains a square that is picked on the map", async () => {
   expect(await screen.findByText(/The stronger the pink/)).toHaveTextContent("Low severity");
   expect(calls.at(-1)?.body).toEqual({ tile_id: "b", class_id: 2 });
   expect(map.heat).toEqual(explanation);
-  await openTab("Area");
+  await openTab("Severity");
   expect(map.heat).toBeNull();
 });
 
@@ -319,4 +445,26 @@ test("a job without optical images has nothing to explain", async () => {
   expect(await screen.findByRole("tab", { name: "Recovery" })).toBeVisible();
   expect(screen.queryByRole("tab", { name: "Reasons" })).not.toBeInTheDocument();
   expect(await screen.findByText(/km² burned/)).toBeVisible();
+});
+
+test("tells what was found at the place that is clicked", async () => {
+  jest.mocked(classAt).mockImplementation(({ name }) =>
+    Promise.resolve(name === "best" ? (legend[2] ?? null) : null),
+  );
+  open([done]);
+  await screen.findByText(/km² burned/);
+  const note = (asset: Place["asset"]) =>
+    render(<>{map.describe?.({ lng: -53.1, lat: 47.8, asset })}</>);
+  const { unmount, container } = note({ kind: "building", severity: 4 });
+  expect(within(container).getByText("Likely affected building")).toBeVisible();
+  const ground = await screen.findByText("Ground");
+  expect(ground.nextElementSibling).toHaveTextContent("High severityMost plants are gone");
+  expect(screen.getByText("47.8000° N, 53.1000° W")).toBeVisible();
+  unmount();
+  jest.mocked(classAt).mockResolvedValue(null);
+  note({ kind: "road", severity: 2 });
+  expect(screen.getByText("Possibly affected road")).toBeVisible();
+  expect(await screen.findByText("There is no result here.")).toBeVisible();
+  await openTab("Reasons");
+  expect(map.describe).toBeNull(); // a click picks a square there
 });
