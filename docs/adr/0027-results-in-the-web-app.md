@@ -39,6 +39,9 @@ The main flow shows images from before and after the fire, and Grad-CAM for one 
 - Yellow and orange have little contrast with a light page. So every class also has its name, and the statistics have numbers and outlined bars.
 - The page takes its colours from map lichen and fireweed: `#d9dc6a` for the panel, `#2b1230` for text and `#a80f58` for what the user can do. The font is National Park (OFL licence), served by us. This replaces the colours and the font of ADR 0025.
 - The basemap is almost grey, so that the results have the strongest colours.
+- The squares of a running analysis have colours that nothing else on the page uses: `#2358c9` for ready and `#f7a600` for in progress. The ones in progress breathe slowly, but not for people who asked their system for less motion.
+
+Changed on 26 December 2026: the squares that were ready had the colour of the panel, so a user could not tell them apart. The user also found the title hard to see, and did not notice that the results have several parts. A pale grey panel was tried, but the user preferred lichen. The tabs are dark now, and the open one is white. The title is larger now and stays in view above the results. All text grows with the window, up to 1.5 times on very large screens.
 
 **Panel**
 
