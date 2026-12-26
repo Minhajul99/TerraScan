@@ -8,7 +8,7 @@ const AGAIN_MS = 5000;
 const FINAL = new Set(["not_found", "unauthorised"]);
 
 export function isFinished(status: string): boolean {
-  return status === "succeeded" || status === "partial" || status === "failed";
+  return ["succeeded", "partial", "failed", "cancelled"].includes(status);
 }
 
 /**
