@@ -142,6 +142,10 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-7.10** Security headers in `staticwebapp.config.json`.
 - [x] **T-7.11** Playwright test of the main flow against Compose.
 - [x] **T-7.12** Choice of background: plain, street or satellite (ADR 0028).
+- [x] **T-7.13** Easier drawing with instructions, facts about the area, and a map that answers (ADR 0029).
+- [x] **T-7.14** The map in 3D, with real heights (ADR 0030).
+- [x] **T-7.15** Header with the steps, explanations of the technical words, and results that start with the main answers (ADR 0027).
+- [x] **T-7.16** What burned: areas per kind of land, a forest layer, a property card and new marks on the map (ADR 0031).
 
 ## M8 Cloud
 
