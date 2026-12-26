@@ -6,6 +6,7 @@ import type { Job, Recovery } from "../api/types";
 import { useApi } from "../api/useApi";
 import { useJob } from "../api/useJob";
 import { useSend } from "../api/useSend";
+import { TermTip } from "../Tip";
 import type { Colours } from "./colours";
 import { Progress } from "./Progress";
 
@@ -30,6 +31,10 @@ export function RecoveryPanel({ jobId, colours }: { jobId: string; colours: Colo
   const again = recovery?.status === "failed" || recovery?.status === "partial";
   return (
     <>
+      <div className="heading">
+        <h3>How the plants come back</h3>
+        <TermTip term="recovery" />
+      </div>
       <p>
         Compares the plants on the burned ground with unburned forest nearby, every summer since the
         fire.
