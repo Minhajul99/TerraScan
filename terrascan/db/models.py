@@ -174,7 +174,7 @@ class Job(Base):
         CheckConstraint(_SENSORS, name="ck_jobs_sensors"),
         CheckConstraint(
             "status IN ('queued', 'running', 'merging', 'exposure', "
-            "'succeeded', 'partial', 'failed')",
+            "'succeeded', 'partial', 'failed', 'cancelled')",
             name="ck_jobs_status",
         ),
         Index("ix_jobs_user_created", "user_id", "created_at"),
@@ -235,7 +235,8 @@ class JobTile(Base):
         ),
         CheckConstraint(_TILE_ID, name="ck_job_tiles_tile_id"),
         CheckConstraint(
-            "status IN ('pending', 'claimed', 'done', 'retry', 'dead')", name="ck_job_tiles_status"
+            "status IN ('pending', 'claimed', 'done', 'retry', 'dead', 'cancelled')",
+            name="ck_job_tiles_status",
         ),
         CheckConstraint("attempts >= 0", name="ck_job_tiles_attempts"),
         CheckConstraint(
@@ -507,3 +508,13 @@ class Recovery(Base):
     nbr_mean: Mapped[float | None]
     control_nbr_mean: Mapped[float | None]
     valid_fraction: Mapped[float]
+
+
+class RecoveryMap(Base):
+    """Map of a recovery job for one year (ADR 0033)."""
+
+    __tablename__ = "recovery_maps"
+
+    job_id: Mapped[uuid.UUID] = _job_id(primary_key=True)
+    year: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    path: Mapped[str]

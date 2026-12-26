@@ -95,7 +95,7 @@ def test_every_spec_table_exists(db: Connection) -> None:
     query = text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
     names = set(db.execute(query).scalars()) - {"alembic_version", "spatial_ref_sys"}
     assert names == set(Base.metadata.tables)
-    assert len(names) == 16
+    assert len(names) == 17
 
 
 def rules(db: Connection) -> set[tuple[str, str]]:
