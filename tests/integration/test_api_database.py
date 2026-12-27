@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 from sqlalchemy import URL, Connection, Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from terrascan.api.main import create_app
 from terrascan.api.settings import ApiSettings
@@ -85,6 +86,13 @@ def test_the_login_has_the_rights_of_its_role_only(migrated: Engine, api_url: UR
             assert connection.execute(query).one() == (True, False, False, False)
     finally:
         engine.dispose()
+
+
+def test_an_error_does_not_show_the_values(migrated: Engine) -> None:
+    """Errors are logged, and a value can be personal (ADR 0037)."""
+    with migrated.connect() as connection, pytest.raises(DBAPIError) as caught:
+        connection.execute(text("SELECT CAST(:n AS int) / 0"), {"n": 50100})
+    assert "50100" not in str(caught.value)
 
 
 def test_running_it_again_changes_the_password(migrated: Engine, api_url: URL) -> None:

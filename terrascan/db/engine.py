@@ -50,7 +50,8 @@ def create_db_engine(url: URL | None = None, max_seconds: int | None = None) -> 
         # The token must reach nobody but the real server.
         connect_args |= {"sslmode": "verify-full", "sslrootcert": certifi.where()}
     # pre_ping replaces connections that died, for example when the database restarted.
-    engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True)
+    # Error messages go to the log, so they must not have the values of a query (ADR 0037).
+    engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, hide_parameters=True)
     if in_azure(url):
         event.listen(engine, "do_connect", _add_token)
     return engine
