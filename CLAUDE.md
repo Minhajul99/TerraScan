@@ -126,7 +126,8 @@ npm test                     # Jest
 npm run build                # type check, then the build into frontend/dist
 npm run e2e                  # Playwright, main flow. First: docker compose --profile app up -d --build
                              # and once: npx playwright install chromium (or set E2E_BROWSER=msedge)
-npx playwright test responsive   # only the layout at eight screen sizes, needs no services
+npx playwright test responsive sign-in   # the layout at eight screen sizes, and accounts. Needs no services
+                             # a real sign-in: copy .env.example to .env.local and fill it in
 ```
 
 New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 0025).
