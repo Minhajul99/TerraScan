@@ -1,5 +1,6 @@
 """The API application. Start it with: python -m terrascan.api"""
 
+from asyncio import Semaphore
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -29,9 +30,11 @@ from terrascan.api.limits import RateLimiter
 from terrascan.api.middleware import BodyLimit, SecurityHeaders
 from terrascan.api.settings import ApiSettings
 from terrascan.db.engine import create_db_engine
+from terrascan.pipeline.storage import open_storage
 
 PREFIX = "/api/v1"
 MAX_QUERY_SECONDS = 10  # so that one request cannot keep the database busy
+TILES_AT_ONCE = 4  # so that maps leave room for other requests
 
 
 def _verifier(settings: ApiSettings) -> TokenVerifier | None:
@@ -55,15 +58,13 @@ def _internal(url: str | None, seconds: float) -> httpx.AsyncClient | None:
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     settings = settings or ApiSettings()  # type: ignore[call-arg]  # filled from the environment
     engine = create_db_engine(settings.sqlalchemy_url(), max_seconds=MAX_QUERY_SECONDS)
-    titiler = _internal(settings.titiler_url, seconds=15)
     explainer = _internal(settings.explain_url, seconds=60)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
-        for client in (titiler, explainer):
-            if client is not None:
-                await client.aclose()
+        if explainer is not None:
+            await explainer.aclose()
         engine.dispose()
 
     app = FastAPI(
@@ -83,7 +84,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.state.request_limiter = RateLimiter(settings.requests_per_minute)
     app.state.map_limiter = RateLimiter(settings.map_tiles_per_minute)
     app.state.open_streams = Counter()
-    app.state.titiler = titiler
+    app.state.storage = open_storage(settings.location)
+    app.state.drawing = Semaphore(TILES_AT_ONCE)
     app.state.explainer = explainer
     add_error_handlers(app)
     # The last one added runs first.

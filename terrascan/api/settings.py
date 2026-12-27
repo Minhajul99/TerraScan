@@ -4,15 +4,16 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from terrascan.db.engine import parse_url
+from terrascan.worker.settings import StorageSettings
 
 LOCAL_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")  # the Vite dev server
 
 
-class ApiSettings(BaseSettings):
+class ApiSettings(StorageSettings):
     # hide_input: a validation error must not print a value, it could be a password.
     model_config = SettingsConfigDict(
         env_file=".env", extra="ignore", hide_input_in_errors=True, frozen=True
@@ -32,9 +33,6 @@ class ApiSettings(BaseSettings):
 
     # The web app's address, as a JSON list. Local addresses are added in local.
     cors_origins: tuple[str, ...] = Field(default=(), validation_alias="TERRASCAN_CORS_ORIGINS")
-
-    # The internal tile server. Without it the map layers answer 503.
-    titiler_url: str | None = Field(default=None, validation_alias="TERRASCAN_TITILER_URL")
 
     # The internal Grad-CAM service. Without it explanations answer 503.
     explain_url: str | None = Field(default=None, validation_alias="TERRASCAN_EXPLAIN_URL")

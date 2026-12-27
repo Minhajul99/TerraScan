@@ -1,19 +1,19 @@
 """Map layers of a finished job (spec §12, §15.4).
 
-TiTiler opens any URL it is given, so it is internal and never sees user input. A layer name
-picks a fixed file of the job, after the owner check.
+A layer name picks a fixed file of the job, after the owner check. No path or address ever comes
+from a user, because the library that reads the files opens any it is given.
 """
 
-import json
 import logging
 import uuid
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-import httpx
+from azure.core.exceptions import AzureError
 from fastapi import APIRouter, Path, Request, Response
 from geoalchemy2.shape import to_shape
 from pydantic import BaseModel
+from rasterio.errors import RasterioError
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
@@ -21,15 +21,16 @@ from terrascan.api.auth import CurrentUser, MapUser, SignedIn
 from terrascan.api.db import Db, Sessions
 from terrascan.api.errors import ApiError
 from terrascan.api.jobs import owned_job, ready_job
+from terrascan.api.tiles import draw
 from terrascan.api.wording import CLASS_LABELS, DISCLAIMER
 from terrascan.db.models import RecoveryMap, Result
+from terrascan.pipeline.storage import Storage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["layers"])
 
 LayerName = Literal["best", "severity", "radar", "source", "before", "after", "forest"]
 MIN_ZOOM, MAX_ZOOM = 5, 18
-DATA_ROOT = "file:///data"  # where TiTiler sees the storage folder
 
 # Also different for people who do not see red and green apart (ADR 0027).
 _SEVERITY_COLOURS = {1: "#5b9aa6", 2: "#f0c33c", 3: "#e9762b", 4: "#9c1c2e", 5: "#5b4bb7"}
@@ -87,22 +88,12 @@ _LAYERS: dict[LayerName, tuple[str, list[LegendEntry]]] = {
 }
 
 
-def _drawing(legend: list[LegendEntry]) -> dict[str, Any]:
-    """How TiTiler draws a layer: classes with their colours, a photo as it is."""
-    if not legend:
-        return {"bidx": [1, 2, 3], "resampling": "bilinear", "reproject": "bilinear"}
-    colours = json.dumps({str(entry.value): entry.colour for entry in legend})
-    return {"bidx": 1, "colormap": colours, "resampling": "nearest", "reproject": "nearest"}
-
-
 GREENNESS = [
     LegendEntry(value=1, label="Hardly any green", colour="#8a5a44"),
     LegendEntry(value=2, label="Some green", colour="#d9b45b"),
     LegendEntry(value=3, label="Mostly green", colour="#8fc05a"),
     LegendEntry(value=4, label="Like the forest nearby", colour="#1d7d4f"),
 ]
-
-_DRAWING = {name: _drawing(legend) for name, (_, legend) in _LAYERS.items()}
 
 
 def _paths(sessions: Sessions, job_id: uuid.UUID, user: CurrentUser) -> dict[LayerName, str]:
@@ -166,7 +157,7 @@ async def get_map_tile(
     paths = await run_in_threadpool(_paths, sessions, job_id, user)
     if layer not in paths:
         raise ApiError(404, "not_found", "This job does not have that layer.")
-    return await _picture(request, paths[layer], _DRAWING[layer], z, x, y)
+    return await _picture(request, paths[layer], _LAYERS[layer][1], z, x, y)
 
 
 def _recovery_path(sessions: Sessions, job_id: uuid.UUID, year: int, user: CurrentUser) -> str:
@@ -201,32 +192,29 @@ async def get_recovery_tile(
 ) -> Response:
     """How green the burned ground is in one summer. job_id is the recovery job."""
     path = await run_in_threadpool(_recovery_path, sessions, job_id, year, user)
-    return await _picture(request, path, _drawing(GREENNESS), z, x, y)
+    return await _picture(request, path, GREENNESS, z, x, y)
 
 
 async def _picture(
-    request: Request, path: str, drawing: dict[str, Any], z: int, x: int, y: int
+    request: Request, path: str, legend: list[LegendEntry], z: int, x: int, y: int
 ) -> Response:
-    """One map tile of a file, drawn by TiTiler. path comes from our database."""
+    """One map tile of a file. path comes from our database."""
     if x >= 2**z or y >= 2**z:
         raise ApiError(404, "not_found", "There is no such map tile.")
-    client: httpx.AsyncClient | None = request.app.state.titiler
-    if client is None:
-        raise ApiError(503, "no_map", "Map layers are not available right now.")
+    storage: Storage = request.app.state.storage
+    colours = {entry.value: entry.colour for entry in legend} or None  # None for a photo
+
+    def work() -> bytes | None:
+        return draw(storage.finished(path), z, x, y, colours)
+
     try:
-        answer = await client.get(
-            f"/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
-            params={"url": f"{DATA_ROOT}/{path}", **drawing},
-        )
-    except httpx.HTTPError as error:
+        async with request.app.state.drawing:
+            png = await run_in_threadpool(work)
+    except (RasterioError, OSError, AzureError) as error:
+        # The type only: the message can have a path.
         logger.error("map tile failed: %s", type(error).__name__)
         raise ApiError(503, "no_map", "Map layers are not available right now.") from None
-    if answer.status_code in (204, 404):  # outside the file
+    if png is None:
         return Response(status_code=204)
-    if answer.status_code != 200 or answer.headers.get("content-type") != "image/png":
-        logger.error("map tile failed: TiTiler answered %d", answer.status_code)
-        raise ApiError(503, "no_map", "Map layers are not available right now.")
-    # Only the picture is passed on. A finished job does not change, so the browser may keep it.
-    return Response(
-        answer.content, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"}
-    )
+    # A finished job does not change, so the browser may keep it.
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})

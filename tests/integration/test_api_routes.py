@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from itertools import groupby
+from pathlib import Path
 from threading import Thread
 from typing import Any
 
@@ -19,6 +20,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from odc.geo.geobox import GeoBox
+from rasterio.io import MemoryFile
 from shapely.geometry import Polygon, box
 from sqlalchemy import text
 
@@ -27,6 +30,7 @@ from terrascan.api.auth import TokenVerifier
 from terrascan.api.main import create_app
 from terrascan.api.settings import ApiSettings
 from terrascan.api.wording import DISCLAIMER
+from terrascan.pipeline.storage import FolderStorage
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.worker import queue
 
@@ -71,7 +75,7 @@ def sign_in(name: str, seconds: float = 600) -> dict[str, str]:
 ALICE, BOB = sign_in("alice"), sign_in("bob")
 
 
-class FakeTiTiler:
+class FakeService:
     """Remembers what the API asked for."""
 
     def __init__(self) -> None:
@@ -84,17 +88,25 @@ class FakeTiTiler:
 
 
 @pytest.fixture
-def titiler() -> FakeTiTiler:
-    return FakeTiTiler()
+def explainer() -> FakeService:
+    return FakeService()
 
 
 @pytest.fixture
-def explainer() -> FakeTiTiler:
-    return FakeTiTiler()
+def files(tmp_path: Path) -> FolderStorage:
+    """The files of finished jobs: high severity everywhere, and a grey photo."""
+    storage = FolderStorage(tmp_path)
+    where = GeoBox.from_bbox((335_000, 5_285_000, 345_000, 5_300_000), "EPSG:32622", resolution=50)
+    maps = ["jobs/x/best.tif", "jobs/x/forest.tif", "jobs/r/recovery-2026.tif", "x.tif"]
+    for path in maps:
+        storage.write_raster(path, np.full((1, *where.shape), 4, np.uint8), where, nodata=0)
+    photo = np.full((3, *where.shape), 100, np.uint8)
+    storage.write_raster("jobs/x/after.tif", photo, where, nodata=0)
+    return storage
 
 
 @pytest.fixture
-def make_app(live: Any, titiler: FakeTiTiler, explainer: FakeTiTiler) -> Callable[..., FastAPI]:
+def make_app(live: Any, files: FolderStorage, explainer: FakeService) -> Callable[..., FastAPI]:
     def make(**limits: int) -> FastAPI:
         settings = ApiSettings.model_validate(
             {
@@ -109,9 +121,7 @@ def make_app(live: Any, titiler: FakeTiTiler, explainer: FakeTiTiler) -> Callabl
         )
         app = create_app(settings)
         app.state.verifier = TokenVerifier(ISSUER, AUDIENCE, OneKey())
-        app.state.titiler = httpx.AsyncClient(
-            transport=httpx.MockTransport(titiler), base_url="http://titiler"
-        )
+        app.state.storage = files
         app.state.explainer = httpx.AsyncClient(
             transport=httpx.MockTransport(explainer), base_url="http://explain"
         )
@@ -412,7 +422,7 @@ def test_too_many_streams(api: TestClient) -> None:
 # Map layers
 
 
-def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> None:
+def test_layers_and_tiles(live: Any, api: TestClient) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job)
     layers = api.get(f"{API}/jobs/{job}/layers", headers=ALICE).json()
@@ -429,41 +439,46 @@ def test_layers_and_tiles(live: Any, api: TestClient, titiler: FakeTiTiler) -> N
     assert layers["disclaimer"] == DISCLAIMER
     url = layers["layers"][0]["tiles"].format(z=10, x=360, y=357)
     tile = api.get(url, headers=ALICE)
-    assert (tile.status_code, tile.content) == (200, PNG)
+    assert (tile.status_code, tile.headers["content-type"]) == (200, "image/png")
     assert tile.headers["cache-control"].startswith("private")
-    (asked,) = titiler.asked
-    assert asked.url.path == "/cog/tiles/WebMercatorQuad/10/360/357.png"
-    assert asked.url.params["url"] == "file:///data/jobs/x/best.tif"
-    assert "authorization" not in asked.headers
-    api.get(f"{API}/jobs/{job}/layers/after/tiles/10/360/357", headers=ALICE)
-    assert titiler.asked[-1].url.params.get_list("bidx") == ["1", "2", "3"]
-    assert "colormap" not in titiler.asked[-1].url.params
+    assert seen(tile) == {(0x9C, 0x1C, 0x2E)}  # the colour of high severity in the legend
+    photo = api.get(f"{API}/jobs/{job}/layers/after/tiles/10/360/357", headers=ALICE)
+    assert seen(photo) == {(100, 100, 100)}
 
 
-def test_nothing_from_the_user_reaches_titiler(
-    live: Any, api: TestClient, titiler: FakeTiTiler
-) -> None:
+def seen(tile: httpx.Response) -> set[tuple[int, ...]]:
+    """The colours of what is not see-through."""
+    with MemoryFile(tile.content) as memory, memory.open() as png:
+        *colours, opacity = png.read()
+    assert opacity.max() == 255
+    return set(zip(*(band[opacity == 255].tolist() for band in colours), strict=True))
+
+
+def test_nothing_from_the_user_chooses_the_file(live: Any, api: TestClient) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job, radar=False)
     base = f"{API}/jobs/{job}/layers"
-    api.get(f"{base}/best/tiles/1/0/0?url=https://evil.test/a.tif&bidx=9", headers=ALICE)
-    (asked,) = titiler.asked
-    assert "evil" not in str(asked.url)
+    plain = api.get(f"{base}/best/tiles/1/0/0", headers=ALICE)
+    odd = api.get(f"{base}/best/tiles/1/0/0?url=https://evil.test/a.tif&path=x", headers=ALICE)
+    assert (odd.status_code, odd.content) == (200, plain.content)
     for bad in ("radar/tiles/1/0/0", "other/tiles/1/0/0", "best/tiles/1/2/0", "best/tiles/99/0/0"):
         assert api.get(f"{base}/{bad}", headers=ALICE).status_code in (404, 422)
-    assert len(titiler.asked) == 1
 
 
-def test_titiler_problems_are_hidden(live: Any, api: TestClient, titiler: FakeTiTiler) -> None:
+def test_tiles_without_a_picture(
+    live: Any, api: TestClient, files: FolderStorage, caplog: pytest.LogCaptureFixture
+) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job)
-    url = f"{API}/jobs/{job}/layers/best/tiles/1/0/0"
-    titiler.answer = httpx.Response(404, json={"detail": "outside bounds"})
-    assert api.get(url, headers=ALICE).status_code == 204
-    titiler.answer = httpx.Response(500, json={"detail": "/data/jobs/x/best.tif not found"})
-    answer = api.get(url, headers=ALICE)
-    assert code(answer) == (503, "no_map")
-    assert "/data" not in answer.text
+    base = f"{API}/jobs/{job}/layers"
+    assert api.get(f"{base}/best/tiles/3/0/0", headers=ALICE).status_code == 204  # elsewhere
+    (files.root / "jobs/x/forest.tif").write_bytes(b"broken")
+    for layer in ("severity", "forest"):  # one is missing, and one cannot be read
+        answer = api.get(f"{base}/{layer}/tiles/1/0/0", headers=ALICE)
+        assert code(answer) == (503, "no_map")
+        assert "jobs/" not in answer.text
+    assert "map tile failed" in caplog.text
+    assert "jobs/x" not in caplog.text
 
 
 # Explanations
@@ -490,7 +505,7 @@ def keep_images(live: Any, tile: str) -> None:
         db.execute(text("UPDATE model_versions SET weights_sha256 = repeat('c', 64)"))
 
 
-def test_explain_a_tile(live: Any, api: TestClient, explainer: FakeTiTiler) -> None:
+def test_explain_a_tile(live: Any, api: TestClient, explainer: FakeService) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     url, tile = f"{API}/jobs/{job['id']}/explain", job["tiles"][0]
     body = {"tile_id": tile["tile_id"], "class_id": 4}
@@ -509,7 +524,7 @@ def test_explain_a_tile(live: Any, api: TestClient, explainer: FakeTiTiler) -> N
     assert "authorization" not in asked.headers
 
 
-def test_explanations_that_do_not_work(live: Any, api: TestClient, explainer: FakeTiTiler) -> None:
+def test_explanations_that_do_not_work(live: Any, api: TestClient, explainer: FakeService) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     finish(live, job["id"])
     url, tile = f"{API}/jobs/{job['id']}/explain", job["tiles"][0]["tile_id"]
@@ -775,9 +790,7 @@ def test_start_recovery_and_read_the_series(live: Any, api: TestClient) -> None:
         assert code(answer) == (404, "not_found")
 
 
-def test_recovery_maps_are_drawn_for_the_owner(
-    live: Any, api: TestClient, titiler: FakeTiTiler
-) -> None:
+def test_recovery_maps_are_drawn_for_the_owner(live: Any, api: TestClient) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job)
     url = f"{API}/jobs/{job}/recovery"
@@ -792,10 +805,8 @@ def test_recovery_maps_are_drawn_for_the_owner(
     assert found["maps"] == [{"year": 2026, "tiles": template}]
     assert [entry["value"] for entry in found["legend"]] == [1, 2, 3, 4]
 
-    tile = template.format(z=9, x=180, y=177)
-    assert api.get(tile, headers=ALICE).status_code == 200
-    asked = titiler.asked[-1].url.params
-    assert asked["url"] == "file:///data/jobs/r/recovery-2026.tif"
+    tile = template.format(z=10, x=360, y=357)
+    assert seen(api.get(tile, headers=ALICE)) == {(0x1D, 0x7D, 0x4F)}  # like the forest nearby
     assert api.get(tile, headers=BOB).status_code == 404
     assert api.get(tile.replace("2026", "2025"), headers=ALICE).status_code == 404
     assert api.get(tile.replace("2026", "x"), headers=ALICE).status_code == 422
@@ -912,7 +923,7 @@ def owned_routes(app: FastAPI) -> list[tuple[str, str]]:
 
 
 def test_every_owned_route_hides_what_belongs_to_others(
-    api: TestClient, foreign: dict[str, str], titiler: FakeTiTiler
+    api: TestClient, foreign: dict[str, str]
 ) -> None:
     """New routes with an id are tested without a change here. An unknown id name fails."""
     app: Any = api.app
@@ -924,12 +935,10 @@ def test_every_owned_route_hides_what_belongs_to_others(
         body = BODIES.get(path)
         with api.stream(method, real, headers=ALICE, json=body) as mine:
             assert mine.status_code < 300, f"{method} {path} does not work for the owner"
-        asked = len(titiler.asked)
         theirs = api.request(method, real, headers=BOB, json=body)
         nothing = api.request(method, missing, headers=BOB, json=body)
         assert theirs.status_code == 404, f"{method} {path} shows data of another user"
         assert theirs.json() == nothing.json(), f"{method} {path} shows that the id exists"
-        assert len(titiler.asked) == asked
 
 
 def test_ids_in_a_body_and_lists_are_owner_only(api: TestClient, foreign: dict[str, str]) -> None:
