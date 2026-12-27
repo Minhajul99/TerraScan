@@ -43,3 +43,4 @@ Rules:
 | [0031](0031-forest-and-property.md) | What burned: forest and property | Proposed |
 | [0032](0032-tiles-in-groups-and-stopping.md) | Neighbouring tiles together, and stopping a job | Proposed |
 | [0033](0033-recovery-on-the-map.md) | Recovery on the map | Proposed |
+| [0034](0034-accounts-and-sign-in.md) | Accounts and sign-in | Proposed |
