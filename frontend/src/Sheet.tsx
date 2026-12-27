@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Header, type StepNumber } from "./Header";
 
 interface Props {
-  step: StepNumber;
+  step: StepNumber | null;
   panel: ReactNode;
   map: ReactNode;
 }
