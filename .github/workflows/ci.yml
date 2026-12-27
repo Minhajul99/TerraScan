@@ -144,8 +144,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build        # also checks the types
-      # The layout at eight screen sizes, with made-up answers. Chrome is part of the runner.
-      - run: npx playwright test responsive
+      # The layout at eight screen sizes and signing in, with made-up answers. Chrome is part of
+      # the runner.
+      - run: npx playwright test responsive sign-in
         env:
           E2E_BROWSER: chrome
 
