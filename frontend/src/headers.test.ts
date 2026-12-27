@@ -31,13 +31,17 @@ test.each([undefined, "/api/v1"])("needs no address for an API on the same serve
   expect(JSON.stringify(staticWebApp(url))).not.toContain("API_ORIGIN");
 });
 
-test("lets the page renew its token at the sign-in address, and only that", () => {
+test("lets the page reach the sign-in and the profile at Microsoft, and only that", () => {
   const rules = policy("/api/v1", "https://terrascan.ciamlogin.com/1111");
   const hosts = ["'self'", "data:", ...MAPS];
-  expect(rules.get("connect-src")).toEqual([...hosts, "https://terrascan.ciamlogin.com"]);
+  expect(rules.get("connect-src")).toEqual([
+    ...hosts,
+    "https://terrascan.ciamlogin.com",
+    "https://graph.microsoft.com",
+  ]);
   expect(rules.get("img-src")).toEqual(hosts);
   expect(rules.get("script-src")).toEqual(["'self'"]);
-  expect(JSON.stringify(staticWebApp("/api/v1"))).not.toContain("SIGN_IN_ORIGIN");
+  expect(JSON.stringify(staticWebApp("/api/v1"))).not.toMatch(/SIGN_IN_ORIGIN|graph/);
 });
 
 test("sends the headers of the spec (§15.3)", () => {
