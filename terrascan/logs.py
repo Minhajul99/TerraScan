@@ -68,5 +68,6 @@ def setup_logging(level: int = logging.INFO) -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
-    # One line per HTTP request, with the full URL.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    # One line or more per HTTP request, with the full URL.
+    for name in ("httpx", "azure"):
+        logging.getLogger(name).setLevel(logging.WARNING)

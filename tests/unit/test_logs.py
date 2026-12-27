@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from terrascan.logs import JsonFormatter, job_context, redact
+from terrascan.logs import JsonFormatter, job_context, redact, setup_logging
 
 
 def line(message: str, *args: object, exc: bool = False) -> dict[str, object]:
@@ -49,3 +49,15 @@ def test_tracebacks_are_kept_but_redacted() -> None:
         found = line("failed", exc=True)
     assert "RuntimeError" in str(found["error"])
     assert "abc.def.ghi" not in str(found["error"])
+
+
+def test_libraries_do_not_log_every_request() -> None:
+    root = logging.getLogger()
+    before, level = root.handlers[:], root.level
+    try:
+        setup_logging()
+        for name in ("httpx", "azure.core.pipeline.policies.http_logging_policy", "azure.identity"):
+            assert not logging.getLogger(name).isEnabledFor(logging.INFO)
+    finally:
+        root.handlers[:] = before
+        root.setLevel(level)
