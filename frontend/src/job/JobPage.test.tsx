@@ -147,6 +147,11 @@ const openTab = async (name: string) => {
   fireEvent.click(await screen.findByRole("tab", { name }));
 };
 
+// The page loads the chart when it needs it. The first time can take longer than a test waits.
+beforeAll(async () => {
+  await import("./RecoveryChart");
+}, 30_000);
+
 test("shows how far the job is, on the page and on the map", async () => {
   const running: Job = {
     ...done,
