@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from terrascan.ml.onnx_model import ModelHashError
 from terrascan.ml.register import register
-from terrascan.pipeline.storage import Storage
+from terrascan.pipeline.storage import FolderStorage
 
 pytestmark = [
     pytest.mark.integration,
@@ -34,7 +34,7 @@ def test_a_new_version_replaces_the_active_one(live: Any, tmp_path: Path) -> Non
     (tmp_path / "onnx/sev-2.onnx").write_bytes(b"a model")
     (tmp_path / "optical/run").mkdir(parents=True)
     (tmp_path / "optical/run/best.pt").write_bytes(b"weights")
-    storage = Storage(tmp_path / "blob")
+    storage = FolderStorage(tmp_path / "blob")
     entry: dict[str, str | float] = {
         "version": "sev-2",
         "onnx_sha256": SHA,
@@ -52,7 +52,7 @@ def test_a_new_version_replaces_the_active_one(live: Any, tmp_path: Path) -> Non
 def test_a_changed_file_is_refused(live: Any, tmp_path: Path) -> None:
     (tmp_path / "onnx").mkdir()
     (tmp_path / "onnx/sev-2.onnx").write_bytes(b"another model")
-    storage = Storage(tmp_path / "blob")
+    storage = FolderStorage(tmp_path / "blob")
     with pytest.raises(ModelHashError):
         register(
             live.admin,

@@ -27,7 +27,14 @@ from terrascan.pipeline import s1, s2
 from terrascan.pipeline.features import POLARISATIONS, optical_features, radar_features
 from terrascan.pipeline.indices import FloatArray
 from terrascan.pipeline.source import ImageSource, PlanetaryComputerSource, tile_geobox
-from terrascan.pipeline.storage import Storage, TileLayer, composite_path, model_path, tile_path
+from terrascan.pipeline.storage import (
+    Storage,
+    TileLayer,
+    composite_path,
+    model_path,
+    open_storage,
+    tile_path,
+)
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window, previous_year
 
@@ -151,7 +158,8 @@ def load_model(storage: Storage, ref: ModelRef, threads: int) -> OnnxModel:
     A process loads it once. ONNX Runtime allows several threads to use it.
     """
     with _loading:
-        return _checked_model(storage.resolve(model_path(ref.version)), ref.sha256, threads)
+        file = storage.fetch(model_path(ref.version), ref.sha256)
+        return _checked_model(file, ref.sha256, threads)
 
 
 def read_optical(storage: Storage, path: str) -> s2.S2Composite:
@@ -274,7 +282,7 @@ def process_tile(spec: TileSpec, source: ImageSource | None = None) -> TileOutpu
             f"the job needs pipeline {spec.pipeline_version}, this worker has {PIPELINE_VERSION}"
         )
     source = source or PlanetaryComputerSource()
-    storage = Storage(Path(spec.storage))
+    storage = open_storage(spec.storage)
     tile = TileId.parse(spec.tile_id)
     geobox = tile_geobox(tile)
     composites = Composites(spec, source, storage, tile, geobox)

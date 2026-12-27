@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from terrascan.db.engine import parse_url
+from terrascan.pipeline.storage import CONTAINER_URL
 
 
 class StorageSettings(BaseSettings):
@@ -15,6 +16,15 @@ class StorageSettings(BaseSettings):
     )
 
     storage_dir: Path = Field(default=Path("data/blob"), validation_alias="TERRASCAN_STORAGE_DIR")
+    # A container in Azure Blob Storage, instead of the folder (ADR 0035).
+    storage_url: str | None = Field(
+        default=None, pattern=f"^{CONTAINER_URL}$", validation_alias="TERRASCAN_STORAGE_URL"
+    )
+
+    @property
+    def location(self) -> str:
+        """What open_storage takes."""
+        return self.storage_url or str(self.storage_dir.resolve())
 
 
 class WorkerSettings(StorageSettings):

@@ -18,7 +18,7 @@ def main() -> None:
     refuse_admin(engine)
     worker = Worker(
         engine,
-        str(settings.storage_dir.resolve()),
+        settings.location,
         slots=settings.slots,
         tile_timeout_s=settings.tile_timeout_s,
     )

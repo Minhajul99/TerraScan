@@ -17,6 +17,7 @@ from shapely import from_wkb, to_wkb
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from terrascan.db.engine import is_admin
 from terrascan.exposure.join import find_affected, record
 from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import tiles_covering
@@ -64,10 +65,9 @@ def worker_name() -> str:
 
 def refuse_admin(engine: Engine) -> None:
     """No app connects as an admin (spec §15.7)."""
-    query = text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
     with engine.connect() as db:
-        if db.scalars(query).one():
-            raise RuntimeError("the worker is connected as a superuser, use its own login")
+        if is_admin(db):
+            raise RuntimeError("the worker is connected as an admin, use its own login")
 
 
 @dataclass

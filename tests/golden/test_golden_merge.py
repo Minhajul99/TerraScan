@@ -17,7 +17,7 @@ from shapely.geometry import box
 
 from terrascan.grid.tiling import TileId, tile_bounds
 from terrascan.pipeline.source import tile_geobox
-from terrascan.pipeline.storage import Storage
+from terrascan.pipeline.storage import FolderStorage, Storage
 from terrascan.worker.merge import MergeSpec, TileFiles, merge_rasters
 
 A, B = TileId(32622, 133, 2072), TileId(32622, 134, 2072)
@@ -49,7 +49,7 @@ def land(storage: Storage, tile: TileId, west: int, east: int) -> str:
 
 @pytest.fixture
 def spec(tmp_path: Path) -> MergeSpec:
-    storage = Storage(tmp_path)
+    storage = FolderStorage(tmp_path)
     sure = np.full((256, 256), 90)
     half = sure.copy()
     half[:, 128:] = 49

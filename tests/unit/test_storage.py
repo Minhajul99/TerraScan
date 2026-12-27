@@ -9,7 +9,7 @@ import rasterio
 
 from terrascan.grid.tiling import TileId, tile_bounds
 from terrascan.pipeline.source import tile_geobox
-from terrascan.pipeline.storage import Storage, composite_path, job_path, tile_path
+from terrascan.pipeline.storage import FolderStorage, composite_path, job_path, tile_path
 from terrascan.pipeline.windows import Window
 
 TILE = TileId.parse("32622-0128-2084")
@@ -37,11 +37,11 @@ def test_paths_follow_the_layout() -> None:
 )
 def test_paths_cannot_leave_the_folder(tmp_path: Path, bad: str) -> None:
     with pytest.raises(ValueError, match="path"):
-        Storage(tmp_path).resolve(bad)
+        FolderStorage(tmp_path).fetch(bad, "")
 
 
 def test_a_raster_is_a_cog_with_the_grid_of_the_tile(tmp_path: Path) -> None:
-    storage = Storage(tmp_path)
+    storage = FolderStorage(tmp_path)
     data = np.arange(2 * 320 * 320, dtype=np.uint16).reshape(2, 320, 320)
     storage.write_raster("a/b.tif", data, tile_geobox(TILE), nodata=0)
     read = storage.read_raster("a/b.tif")

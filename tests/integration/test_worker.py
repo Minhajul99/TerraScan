@@ -409,7 +409,7 @@ def test_a_killed_worker_loses_no_task(live: Any) -> None:
 
 
 def test_the_worker_refuses_the_admin_login(live: Any) -> None:
-    with pytest.raises(RuntimeError, match="superuser"):
+    with pytest.raises(RuntimeError, match="admin"):
         refuse_admin(live.admin)
     refuse_admin(live.worker)
 

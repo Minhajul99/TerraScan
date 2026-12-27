@@ -1,7 +1,6 @@
 """One map per year of how green the burned ground is again (ADR 0033)."""
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import rasterio.shutil
@@ -9,7 +8,7 @@ from numpy.typing import NDArray
 from rasterio.io import MemoryFile
 
 from terrascan.grid.tiling import TileId
-from terrascan.pipeline.storage import COG_OPTIONS, Storage, recovery_path
+from terrascan.pipeline.storage import COG_OPTIONS, open_storage, recovery_path
 from terrascan.recovery.series import MIN_CONTROL_NBR
 from terrascan.recovery.tile import NBR_SCALE, NO_NBR
 from terrascan.worker.merge import mosaic_grid, place_of
@@ -45,7 +44,7 @@ def draw_maps(spec: RecoveryMapSpec) -> dict[int, str]:
 
     A year without enough control forest has nothing to compare with, and gets no map.
     """
-    storage = Storage(Path(spec.storage))
+    storage = open_storage(spec.storage)
     paths = {}
     for part in spec.years:
         if not part.tiles or part.control_nbr < MIN_CONTROL_NBR:
@@ -53,18 +52,13 @@ def draw_maps(spec: RecoveryMapSpec) -> dict[int, str]:
         tiles = {TileId.parse(name): path for name, path in part.tiles}
         profile = mosaic_grid(tiles, spec.epsg) | {"count": 1}
         path = recovery_path(spec.job_id, part.year)
-        final = storage.temporary(path)
-        try:
-            with MemoryFile() as memory:
-                with memory.open(**profile) as out:
-                    for tile, source in tiles.items():
-                        nbr = storage.read_raster(source)[0]
-                        classes = greenness_class(nbr, part.control_nbr)
-                        out.write(classes, 1, window=place_of(tile, profile))
-                with memory.open() as mosaic:
-                    rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
-            final.replace(storage.resolve(path))
-        finally:
-            final.unlink(missing_ok=True)
+        with storage.writing(path) as final, MemoryFile() as memory:
+            with memory.open(**profile) as out:
+                for tile, source in tiles.items():
+                    nbr = storage.read_raster(source)[0]
+                    classes = greenness_class(nbr, part.control_nbr)
+                    out.write(classes, 1, window=place_of(tile, profile))
+            with memory.open() as mosaic:
+                rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
         paths[part.year] = path
     return paths

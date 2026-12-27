@@ -14,7 +14,7 @@ from terrascan.api.recovery import usable_years
 from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import TileId, tile_bounds, tiles_near
 from terrascan.pipeline import s2
-from terrascan.pipeline.storage import Storage
+from terrascan.pipeline.storage import FolderStorage
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.recovery import tile as recovery
 from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps, greenness_class
@@ -114,7 +114,7 @@ def spec(tmp_path: Path) -> RecoverySpec:
     minx, _, _, maxy = tile_bounds(TILE)
     core = burn_map()[:, MARGIN_PX:-MARGIN_PX, MARGIN_PX:-MARGIN_PX]
     grid = GeoBox((256, 256), from_origin(minx, maxy, 10, 10), "EPSG:32622")
-    Storage(tmp_path).write_raster("jobs/x/best.tif", core, grid, nodata=0)
+    FolderStorage(tmp_path).write_raster("jobs/x/best.tif", core, grid, nodata=0)
     return RecoverySpec(
         str(TILE),
         2026,
@@ -142,7 +142,7 @@ def test_one_tile_in_one_year(spec: RecoverySpec, monkeypatch: pytest.MonkeyPatc
     # The NBR of the burned pixels, for the map. Clouds and unburned ground stay empty.
     assert out.nbr_path is not None
     assert out.stats()["nbr"] == out.nbr_path
-    nbr = Storage(Path(spec.storage)).read_raster(out.nbr_path)[0]
+    nbr = FolderStorage(Path(spec.storage)).read_raster(out.nbr_path)[0]
     assert (nbr != NO_NBR).sum() == 200
     assert set(nbr[nbr != NO_NBR]) == {5000}
 
@@ -170,7 +170,7 @@ def test_greenness_is_a_share_of_the_forest_nearby() -> None:
 
 
 def test_a_map_for_each_year_with_forest_to_compare(tmp_path: Path) -> None:
-    storage = Storage(tmp_path)
+    storage = FolderStorage(tmp_path)
     names = ["32622-0132-2070", "32622-0133-2070"]
     for name, value in zip(names, (600, 6000), strict=True):
         minx, _, _, maxy = tile_bounds(TileId.parse(name))

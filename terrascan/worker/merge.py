@@ -4,7 +4,6 @@ from collections.abc import Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,7 +18,7 @@ from rasterio.windows import Window as PixelWindow
 
 from terrascan.exposure.polygons import severity_polygons
 from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bounds
-from terrascan.pipeline.storage import COG_OPTIONS, Layer, Storage, job_path
+from terrascan.pipeline.storage import COG_OPTIONS, Layer, job_path, open_storage
 
 CLASSES = (1, 2, 3, 4, 5)
 SURE_PERCENT = 50  # below it a pixel is uncertain
@@ -117,7 +116,7 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
     Classes are clipped to the area. Photos are not: the surroundings help to compare them.
     The forest layer is the best-available one, only where there are trees.
     """
-    storage = Storage(Path(spec.storage))
+    storage = open_storage(spec.storage)
     area = shapely.from_wkb(spec.area_wkb)
     tiles = {TileId.parse(t.tile_id): t for t in spec.tiles}
     profile = mosaic_grid(tiles, spec.epsg)
@@ -135,31 +134,30 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
     polygons: list[tuple[int, bytes]] = []
     for layer in _layers(spec):
         paths[layer] = job_path(spec.job_id, layer)
-        final = storage.temporary(paths[layer])
         if layer != "forest" and any(getattr(t, layer) is None for t in tiles.values()):
             raise RuntimeError(f"a tile has no {layer} layer")
-        try:
-            # Opening a file on network storage is mostly waiting, so read several at once.
-            with MemoryFile() as memory, ThreadPoolExecutor(READERS) as pool:
-                bands = 3 if layer in PHOTOS else 2
-                with memory.open(**profile | {"count": bands}) as out:
-                    found = pool.map(partial(read, layer=layer), tiles.values())
-                    for tile, (raw, land) in zip(tiles, found, strict=True):
-                        data = raw if layer in PHOTOS else _clipped(raw, tile, area)
-                        if layer == "forest":
-                            data = np.where(land == FOREST, data, 0).astype(np.uint8)
-                        out.write(data, window=place_of(tile, profile))
-                        if layer == "best":
-                            unsure = (data[1] < SURE_PERCENT).astype(np.intp)
-                            kind = np.zeros_like(data[0]) if land is None else land
-                            np.add.at(counts, (unsure, kind, data[0]), 1)
-                with memory.open() as mosaic:
+        # Opening a file on network storage is mostly waiting, so read several at once.
+        with (
+            storage.writing(paths[layer]) as final,
+            MemoryFile() as memory,
+            ThreadPoolExecutor(READERS) as pool,
+        ):
+            bands = 3 if layer in PHOTOS else 2
+            with memory.open(**profile | {"count": bands}) as out:
+                found = pool.map(partial(read, layer=layer), tiles.values())
+                for tile, (raw, land) in zip(tiles, found, strict=True):
+                    data = raw if layer in PHOTOS else _clipped(raw, tile, area)
+                    if layer == "forest":
+                        data = np.where(land == FOREST, data, 0).astype(np.uint8)
+                    out.write(data, window=place_of(tile, profile))
                     if layer == "best":
-                        polygons = severity_polygons(mosaic.read(1), mosaic.transform, spec.epsg)
-                    rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
-            final.replace(storage.resolve(paths[layer]))
-        finally:
-            final.unlink(missing_ok=True)
+                        unsure = (data[1] < SURE_PERCENT).astype(np.intp)
+                        kind = np.zeros_like(data[0]) if land is None else land
+                        np.add.at(counts, (unsure, kind, data[0]), 1)
+            with memory.open() as mosaic:
+                if layer == "best":
+                    polygons = severity_polygons(mosaic.read(1), mosaic.transform, spec.epsg)
+                rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
     return MergeOutput(
         paths,
         {c: _areas(counts[:, :, c].sum(axis=1)) for c in CLASSES},

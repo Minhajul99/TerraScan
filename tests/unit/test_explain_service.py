@@ -16,7 +16,7 @@ from terrascan.grid.tiling import TileId  # noqa: E402
 from terrascan.ml.models import build_model  # noqa: E402
 from terrascan.pipeline.s2 import BANDS  # noqa: E402
 from terrascan.pipeline.source import tile_geobox  # noqa: E402
-from terrascan.pipeline.storage import Storage, weights_path  # noqa: E402
+from terrascan.pipeline.storage import FolderStorage, weights_path  # noqa: E402
 
 BEFORE = "composites/32622-0133-2071/s2/2025-06-19_2025-08-02/0.2.0/composite.tif"
 AFTER = "composites/32622-0133-2071/s2/2025-08-20_2025-09-19/0.2.0/composite.tif"
@@ -24,13 +24,13 @@ AFTER = "composites/32622-0133-2071/s2/2025-08-20_2025-09-19/0.2.0/composite.tif
 
 @pytest.fixture
 def task(tmp_path: Path) -> dict[str, Any]:
-    storage, random = Storage(tmp_path), np.random.default_rng(1)
+    storage, random = FolderStorage(tmp_path), np.random.default_rng(1)
     for path in (BEFORE, AFTER):
         data = random.integers(200, 4000, (len(BANDS) + 2, 320, 320)).astype(np.uint16)
         data[-2], data[-1] = 3, 0  # views, smoke
         storage.write_raster(path, data, tile_geobox(TileId(32622, 133, 2071)), nodata=None)
     torch.manual_seed(1)
-    weights = storage.resolve(weights_path("sev-1"))
+    weights = tmp_path / weights_path("sev-1")
     weights.parent.mkdir(parents=True)
     torch.save(build_model("optical", pretrained=False).state_dict(), weights)
     digest = hashlib.sha256(weights.read_bytes()).hexdigest()
@@ -45,7 +45,7 @@ def task(tmp_path: Path) -> dict[str, Any]:
 
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(Storage(tmp_path)))
+    return TestClient(create_app(FolderStorage(tmp_path)))
 
 
 def test_a_picture_per_class(client: TestClient, task: dict[str, Any]) -> None:

@@ -6,7 +6,6 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -21,7 +20,7 @@ from terrascan.exposure.polygons import BURNED
 from terrascan.grid.tiling import PIXEL_SIZE_M, TILE_SIZE_PX, TileId, tile_bounds
 from terrascan.pipeline.indices import nbr, ndvi
 from terrascan.pipeline.source import ImageSource, PlanetaryComputerSource, tile_geobox
-from terrascan.pipeline.storage import Storage, tile_path
+from terrascan.pipeline.storage import open_storage, tile_path
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import summer
 from terrascan.worker.merge import SURE_PERCENT
@@ -132,7 +131,7 @@ def process_year(spec: RecoverySpec, source: ImageSource | None = None) -> Recov
             f"the job needs pipeline {spec.pipeline_version}, this worker has {PIPELINE_VERSION}"
         )
     source = source or PlanetaryComputerSource()
-    storage = Storage(Path(spec.storage))
+    storage = open_storage(spec.storage)
     tile = TileId.parse(spec.tile_id)
     minx, miny, maxx, maxy = tile_bounds(tile)
     margin = RING_M[1]

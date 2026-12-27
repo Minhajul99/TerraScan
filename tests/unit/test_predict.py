@@ -11,7 +11,7 @@ from terrascan.grid.tiling import TileId
 from terrascan.pipeline.s1 import S1Stack
 from terrascan.pipeline.s2 import BANDS, S2Composite, S2Stack
 from terrascan.pipeline.source import S1Pass
-from terrascan.pipeline.storage import Storage
+from terrascan.pipeline.storage import FolderStorage
 from terrascan.pipeline.windows import Window
 from terrascan.worker import tile as tile_module
 from terrascan.worker.tile import (
@@ -131,7 +131,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 def test_layers_of_one_tile(run: Any, tmp_path: Path) -> None:
     out = run(FakeSource())
-    read = Storage(tmp_path).read_raster
+    read = FolderStorage(tmp_path).read_raster
     severity, radar = read(out.severity_path), read(out.radar_path)
     best, source = read(out.best_path), read(out.source_path)
     assert severity.shape == best.shape == (2, 256, 256)
@@ -153,7 +153,7 @@ def test_layers_of_one_tile(run: Any, tmp_path: Path) -> None:
 
 def test_photos_of_one_tile(run: Any, tmp_path: Path) -> None:
     out = run(FakeSource())
-    read = Storage(tmp_path).read_raster
+    read = FolderStorage(tmp_path).read_raster
     before, after = read(out.before_path), read(out.after_path)
     assert before.shape == after.shape == (3, 256, 256)
     assert before.min() > 0  # water and smoke stay in a photo
@@ -164,7 +164,7 @@ def test_photos_of_one_tile(run: Any, tmp_path: Path) -> None:
 def test_the_kind_of_land_is_kept(run: Any, tmp_path: Path) -> None:
     source = FakeSource()
     out = run(source)
-    land = Storage(tmp_path).read_raster(out.land_path)
+    land = FolderStorage(tmp_path).read_raster(out.land_path)
     assert land.shape == (1, 256, 256)
     assert (land[0, :68] == 80).all()  # also the water, which the maps leave out
     assert (land[0, 68:] == 10).all()
@@ -217,12 +217,12 @@ def test_one_sensor_only(run: Any, tmp_path: Path) -> None:
     out = run(FakeSource(), sensors=("s1",), sev=None)
     assert out.severity_path is None
     assert out.s2_newest is None
-    assert set(np.unique(Storage(tmp_path).read_raster(out.best_path)[0])) == {0, 5}
+    assert set(np.unique(FolderStorage(tmp_path).read_raster(out.best_path)[0])) == {0, 5}
 
 
 def test_no_images_at_all_is_an_empty_tile(run: Any, tmp_path: Path) -> None:
     out = run(FakeSource(orbits=((), ())), sensors=("s1",), sev=None)
-    assert not Storage(tmp_path).read_raster(out.best_path)[0].any()
+    assert not FolderStorage(tmp_path).read_raster(out.best_path)[0].any()
     assert out.s1_newest is None
 
 

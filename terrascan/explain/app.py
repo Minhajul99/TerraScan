@@ -21,7 +21,7 @@ from terrascan.ml.normaliser import Normaliser
 from terrascan.ml.onnx_model import ModelHashError, sha256_of
 from terrascan.pipeline import s2
 from terrascan.pipeline.features import optical_features
-from terrascan.pipeline.storage import Storage, weights_path
+from terrascan.pipeline.storage import Storage, open_storage, weights_path
 from terrascan.worker.settings import StorageSettings
 from terrascan.worker.tile import STATS_FILE, read_optical
 
@@ -56,14 +56,16 @@ def explain(storage: Storage, task: ExplainTask) -> bytes | None:
         *(np.stack([view.reflectance(b) for b in s2.BANDS]) for view in (before, after))
     )
     usable = np.isfinite(values).all(axis=0)[CORE, CORE] & ~after.smoke_suspect[CORE, CORE]
-    model = _model(storage.resolve(weights_path(task.model_version)), task.weights_sha256)
+    model = _model(
+        storage.fetch(weights_path(task.model_version), task.weights_sha256), task.weights_sha256
+    )
     inputs = Normaliser.from_file(STATS_FILE, "optical").apply(values)
     heat = gradcam(model, inputs, task.class_id, usable)
     return None if heat is None else _picture(heat)
 
 
 def create_app(storage: Storage | None = None) -> FastAPI:
-    storage = storage or Storage(StorageSettings().storage_dir)
+    storage = storage or open_storage(StorageSettings().location)
     app = FastAPI(openapi_url=None)
     one_at_a_time = Lock()  # each needs all processor cores and much memory
 

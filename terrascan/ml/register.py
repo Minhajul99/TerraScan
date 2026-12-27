@@ -19,7 +19,7 @@ from terrascan.db.engine import create_db_engine
 from terrascan.db.models import ModelVersion
 from terrascan.ml.gate import ROOT, read_registry
 from terrascan.ml.onnx_model import ModelHashError, sha256_of
-from terrascan.pipeline.storage import Storage, model_path, weights_path
+from terrascan.pipeline.storage import Storage, model_path, open_storage, weights_path
 from terrascan.worker.settings import StorageSettings
 
 MODELS_DIR = ROOT / "data" / "models"
@@ -37,15 +37,15 @@ def chips_hash(pointer: Path = CHIPS_POINTER) -> str | None:
 
 def _copy(storage: Storage, source: Path, path: str, sha256: str) -> None:
     """Copy a file, unless it is there already. Only the registered file gets its final name."""
-    target = storage.resolve(path)
-    if target.exists() and sha256_of(target) == sha256:
-        return
-    part = storage.temporary(path)
-    shutil.copyfile(source, part)
-    if sha256_of(part) != sha256:
-        part.unlink()
-        raise ModelHashError(f"{source.name} is not the registered file")
-    part.replace(target)
+    try:
+        if sha256_of(storage.fetch(path, sha256)) == sha256:
+            return
+    except FileNotFoundError:
+        pass
+    with storage.writing(path) as part:
+        shutil.copyfile(source, part)
+        if sha256_of(part) != sha256:
+            raise ModelHashError(f"{source.name} is not the registered file")
 
 
 def register(
@@ -88,7 +88,7 @@ def register(
 
 
 def main() -> None:
-    storage = Storage(StorageSettings().storage_dir)
+    storage = open_storage(StorageSettings().location)
     engine = create_db_engine()
     try:
         for name in register(engine, storage, read_registry()):
