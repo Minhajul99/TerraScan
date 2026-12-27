@@ -30,7 +30,7 @@ TerraScan is a decision-support prototype. It does not replace official damage a
 - Grad-CAM on demand for one tile.
 - Kingston 2025 case study.
 - Time-to-first-estimate measurement.
-- Azure deployment with Terraform and GitHub Actions.
+- Azure deployment with GitHub Actions. Azure itself is set up by hand (ADR 0035).
 
 ### Non-goals (v1)
 
@@ -390,6 +390,8 @@ A recovery job has sums instead of layers. Its merge writes them to `recovery`, 
 
 ### 10.6 Blob layout
 
+The same in a local folder and in Azure Blob Storage (ADR 0035).
+
 ```
 composites/{tile_id}/s2/{start}_{end}/{pipeline_version}/composite.tif
 composites/{tile_id}/s1/{start}_{end}/{orbit|mixed}/{pipeline_version}/composite.tif
@@ -505,7 +507,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 | **Likely-affected building locations** | Misuse during an evacuation (e.g. targeting empty homes), and over-reading of "likely" as "destroyed" |
 | Database | SQL injection, public exposure, over-privileged roles |
 | Blob storage | Public containers, leaked SAS, model tampering |
-| Secrets | Committed to git, printed in logs, stored in Terraform state |
+| Secrets | Committed to git, printed in logs |
 | Supply chain | Vulnerable dependencies, unpinned Actions, unsafe pickles |
 
 ### 15.2 Authentication and authorization
@@ -529,7 +531,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 ### 15.4 TiTiler and storage
 
 - TiTiler is **internal only**. The API maps `(job_id, layer)` to a fixed blob path after the ownership check. A user-supplied URL or path never reaches TiTiler, rasterio or GDAL.
-- Managed identity for Blob. No account keys. All containers are private.
+- Managed identity for Blob. No account keys. All containers are private. Our token is only sent to an address of Azure Blob Storage (ADR 0035).
 - Direct downloads, if ever needed: a user-delegation SAS, read-only, one blob, ≤ 15 min.
 - Model files are verified against the `model_versions.sha256` before loading. Use `torch.load(weights_only=True)`. Pickle or joblib files are loaded only from our own Blob after the hash check.
 
@@ -546,13 +548,13 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - `gitleaks` runs as a pre-commit hook and in CI. GitHub secret scanning and push protection are on.
 - Managed identity for Blob and PostgreSQL. Any remaining secrets are stored as Container Apps secrets.
 - CI deploys to Azure through GitHub OIDC, scoped to the TerraScan resource group.
-- Terraform state lives in a private, versioned Blob container.
+- The settings of Azure that matter for security are listed in `docs/cloud.md`, with a way to check each (ADR 0035).
 - Logs never contain tokens, SAS URLs or `Authorization` headers.
 - If Copernicus Data Space is added later (stretch), its credentials are a Container Apps secret, read only by the worker.
 
 ### 15.7 Database
 
-- No public endpoint (VNet, or a firewall limited to the Container Apps environment). TLS is required.
+- No public endpoint (VNet, or a firewall limited to the Container Apps environment). TLS is required. In Azure the apps log in with a token of their managed identity, and check the certificate of the server (ADR 0035).
 - Roles:
   - `terrascan_migrate`: owns the tables and runs the migrations.
   - `terrascan_api`: reads all tables. Inserts and updates users, areas, jobs and job tiles only.
@@ -577,7 +579,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - IDOR suite passes.
 - The startup guard works.
 - CI security scans are green.
-- The Terraform plan shows no public Blob, DB or TiTiler.
+- The checks in `docs/cloud.md` show no public Blob, DB or TiTiler.
 - A ZAP baseline scan has no high findings.
 - The wording test passes.
 
