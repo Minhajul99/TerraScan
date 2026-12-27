@@ -1,5 +1,5 @@
 import { API_URL } from "../apiUrl";
-import { authHeaders } from "./token";
+import { authHeaders, tokenRefused } from "./token";
 
 export interface ApiRequest {
   path: string;
@@ -32,6 +32,7 @@ export function apiError(data: unknown): ApiError {
 }
 
 export async function request<T>({ path, body }: ApiRequest, signal?: AbortSignal): Promise<T> {
+  const signedIn = await authHeaders();
   let ok: boolean;
   let data: unknown;
   try {
@@ -39,7 +40,7 @@ export async function request<T>({ path, body }: ApiRequest, signal?: AbortSigna
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...authHeaders(),
+        ...signedIn,
       },
       ...(signal ? { signal } : {}),
     });
@@ -49,6 +50,8 @@ export async function request<T>({ path, body }: ApiRequest, signal?: AbortSigna
     if (signal?.aborted) throw error;
     throw unreachable();
   }
-  if (!ok) throw apiError(data);
-  return data as T;
+  if (ok) return data as T;
+  const error = apiError(data);
+  if (error.code === "unauthorised") tokenRefused();
+  throw error;
 }

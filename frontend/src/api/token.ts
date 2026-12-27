@@ -1,16 +1,22 @@
 /**
- * The sign-in token for requests to our own API. Sign-in itself comes with the cloud version
- * (T-8.4), so until then there is none. A token never goes into a URL (spec §15.3).
+ * The sign-in token for requests to our own API. A token never goes into a URL (spec §15.3).
  */
-type GetToken = () => string | null;
+type GetToken = () => Promise<string>;
 
-let getToken: GetToken = () => null;
+let getToken: GetToken | null = null;
+let onRefused: () => void = () => undefined;
 
-export function setTokenSource(source: GetToken): void {
+/** Where tokens come from, and what to do when the API does not accept one. null is no sign-in. */
+export function setTokenSource(source: GetToken | null, refused: () => void = () => undefined): void {
   getToken = source;
+  onRefused = refused;
 }
 
-export function authHeaders(): Record<string, string> {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+/** Fails with an ApiError when there is no token. Ask each time, because tokens end. */
+export async function authHeaders(): Promise<Record<string, string>> {
+  return getToken ? { Authorization: `Bearer ${await getToken()}` } : {};
+}
+
+export function tokenRefused(): void {
+  onRefused();
 }

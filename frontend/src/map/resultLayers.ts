@@ -199,11 +199,11 @@ export const ASSET_LAYERS = [
 const api = () => new URL(API_URL, window.location.href);
 
 /** The token goes to our own API only, never to the server of the basemap. */
-export function requestFor(url: string): RequestParameters {
+export function requestFor(url: string): RequestParameters | Promise<RequestParameters> {
   const asked = new URL(url, window.location.href);
   const { origin, pathname } = api();
   const ours = asked.origin === origin && asked.pathname.startsWith(`${pathname}/`);
-  return ours ? { url, headers: authHeaders() } : { url };
+  return ours ? authHeaders().then((headers) => ({ url, headers })) : { url };
 }
 
 function remove(map: MapLibre, id: string): void {

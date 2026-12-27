@@ -23,7 +23,7 @@ function follow(stop = new AbortController()) {
 }
 
 afterEach(() => {
-  setTokenSource(() => null);
+  setTokenSource(null);
 });
 
 test("reads every status from the stream, also when it is cut anywhere", async () => {
@@ -39,7 +39,7 @@ test("reads every status from the stream, also when it is cut anywhere", async (
 });
 
 test("sends the token in a header and never in the address", async () => {
-  setTokenSource(() => "secret");
+  setTokenSource(() => Promise.resolve("secret"));
   const calls = answer({ "/jobs/7/events": new Stream(event("failed")) });
   await follow().done;
   const [url, init] = jest.mocked(fetch).mock.calls[0] ?? [];

@@ -5,13 +5,13 @@ import type { Explanation, ResultLayer } from "../api/types";
 import { breathe, cornersOf, requestFor, showHeat, showPicture } from "./resultLayers";
 
 afterEach(() => {
-  setTokenSource(() => null);
+  setTokenSource(null);
 });
 
-test("sends the token to our own API only", () => {
-  setTokenSource(() => "secret");
+test("sends the token to our own API only", async () => {
+  setTokenSource(() => Promise.resolve("secret"));
   const ours = "http://api.test/api/v1/jobs/1/layers/best/tiles/9/1/2";
-  expect(requestFor(ours)).toEqual({ url: ours, headers: { Authorization: "Bearer secret" } });
+  expect(await requestFor(ours)).toEqual({ url: ours, headers: { Authorization: "Bearer secret" } });
   for (const url of [
     "https://maps-cartes.services.geo.ca/server2_serveur2/tile/1/2/3",
     "https://tiles.maps.eox.at/wmts/1.0.0/1/2/3.jpg",

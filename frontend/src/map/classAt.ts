@@ -29,7 +29,7 @@ export async function classAt(
     .replace("{x}", String(x))
     .replace("{y}", String(y));
   const url = new URL(API_URL, window.location.href).origin + path;
-  const answer = await fetch(url, { signal, headers: authHeaders() });
+  const answer = await fetch(url, { signal, headers: await authHeaders() });
   if (answer.status === 204 || answer.status === 404) return null; // no result in this tile
   if (!answer.ok) throw new Error(`tile: ${String(answer.status)}`);
   const colour = await colourAt(await answer.blob(), right, below);

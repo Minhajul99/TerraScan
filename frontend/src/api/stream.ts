@@ -17,7 +17,7 @@ export function isFinished(status: string): boolean {
  */
 export async function* jobEvents(id: string, signal: AbortSignal): AsyncGenerator<Job> {
   const answer = await fetch(`${API_URL}/jobs/${id}/events`, {
-    headers: { Accept: "text/event-stream", ...authHeaders() },
+    headers: { Accept: "text/event-stream", ...(await authHeaders()) },
     signal,
   });
   if (!answer.ok || !answer.body) throw apiError(await answer.json().catch(() => null));
