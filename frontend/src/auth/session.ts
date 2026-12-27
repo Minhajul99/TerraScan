@@ -3,6 +3,10 @@ import { useSyncExternalStore } from "react";
 import { ApiError } from "../api/client";
 import { setTokenSource } from "../api/token";
 import { keepPlace, returnToPlace } from "./place";
+import { forgetProfile, type Profile, setProfileSource, unnamedProfile } from "./profile";
+
+/** Why the user goes to the sign-in page. A password is changed there too. */
+export type Reason = "sign-in" | "sign-up" | "password";
 
 /** The service that knows who the user is. */
 export interface Identity {
@@ -10,8 +14,10 @@ export interface Identity {
   start: () => Promise<boolean>;
   /** A token that is valid now. null when the user has to sign in again. */
   token: () => Promise<string | null>;
+  /** The same for reading and changing the profile, which is kept by the service itself. */
+  profileToken: () => Promise<string | null>;
   /** Leave for the page of the service, and come back later. */
-  signIn: (how: "sign-in" | "sign-up") => Promise<void>;
+  signIn: (how: Reason, email?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -19,6 +25,7 @@ export type Session =
   | { state: "off" } // only with a local API that has AUTH_DISABLED
   | { state: "starting" }
   | { state: "out"; notice: string | null }
+  | { state: "unnamed"; profile: Profile } // signed in, but the name is not complete
   | { state: "in" };
 
 const OFF: Session = { state: "off" };
@@ -69,9 +76,10 @@ export async function startSession(service: Identity): Promise<void> {
     }
     return token;
   }, ended);
+  setProfileSource(service.profileToken);
   let next: Session;
   try {
-    next = (await service.start()) ? { state: "in" } : { state: "out", notice: null };
+    next = (await service.start()) ? await arrived() : { state: "out", notice: null };
   } catch {
     // Also when the user pressed Cancel. The reason is for Microsoft's own page to give.
     next = { state: "out", notice: "The sign-in did not finish. You can try again." };
@@ -80,18 +88,30 @@ export async function startSession(service: Identity): Promise<void> {
   change(next);
 }
 
+async function arrived(): Promise<Session> {
+  const profile = await unnamedProfile();
+  return profile ? { state: "unnamed", profile } : { state: "in" };
+}
+
+/** The user has given their name. */
+export function named(): void {
+  change({ state: "in" });
+}
+
 /** Go to the sign-in page. After it the user is back where they are now. */
-export function signIn(how: "sign-in" | "sign-up" = "sign-in"): void {
+export function signIn(how: Reason = "sign-in", email?: string): void {
   if (!identity || leaving) return;
   leaving = true;
   keepPlace();
-  identity.signIn(how).catch(() => {
+  forgetProfile();
+  identity.signIn(how, email).catch(() => {
     leaving = false;
     change({ state: "out", notice: NO_ANSWER });
   });
 }
 
 export function signOut(): void {
+  forgetProfile();
   identity?.signOut().catch(() => {
     change({ state: "out", notice: null });
   });
