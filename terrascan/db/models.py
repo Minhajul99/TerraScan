@@ -101,6 +101,24 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class UserDetails(Base):
+    """What a user added to their profile (ADR 0037). Personal, so only for the user."""
+
+    __tablename__ = "user_details"
+    __table_args__ = (
+        CheckConstraint("birthday >= '1900-01-01'", name="ck_user_details_birthday"),
+        CheckConstraint("length(phone) BETWEEN 5 AND 25", name="ck_user_details_phone"),
+        CheckConstraint("length(picture) <= 100000", name="ck_user_details_picture"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    birthday: Mapped[date | None]
+    phone: Mapped[str | None]
+    picture: Mapped[bytes | None]  # a small JPEG
+
+
 class Area(Base):
     """An area that a user saved."""
 

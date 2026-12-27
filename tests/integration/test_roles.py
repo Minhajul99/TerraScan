@@ -24,10 +24,11 @@ MIGRATE, API, WORKER = "terrascan_migrate", "terrascan_api", "terrascan_worker"
 READ = {"SELECT"}
 ADD = {"SELECT", "INSERT", "UPDATE"}
 ALL = ADD | {"DELETE"}
-API_WRITES = {"users", "areas", "jobs", "job_tiles"}
+API_WRITES = {"users", "user_details", "areas", "jobs", "job_tiles"}
 # UPDATE on jobs is for some columns only, so it is not in this table.
 WORKER_RIGHTS = {
     "users": set[str](),
+    "user_details": set[str](),
     "areas": set[str](),
     "fires": READ,
     "jobs": READ,
