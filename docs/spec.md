@@ -54,7 +54,7 @@ TerraScan is a decision-support prototype. It does not replace official damage a
 
 **Main flow:**
 
-1. User signs in (Entra External ID).
+1. User makes an account or signs in, on the page of Entra External ID. Without an account they see only the background map and a list of the options (ADR 0034).
 2. User either picks a known fire from the fire list (NBAC/CNFDB, pre-fills the area and dates) or draws an area (a box or a free shape) and enters the fire start date.
 3. The app suggests pre and post windows (§5.1). The user can adjust them. A season warning shows if needed.
 4. User chooses sensors: optical, radar or both (default both).
@@ -470,7 +470,7 @@ Every owned resource returns 404 to a non-owner.
 **Limits (configurable):**
 
 - Per user: 10 jobs in 24 hours, 2 running at once, 60 requests/min. Map tiles have their own limit of 1,200/min (ADR 0023).
-- Global: 100 jobs in 24 hours. Over the limit returns 429 `daily_limit`.
+- Global: 20 jobs in 24 hours (ADR 0034). Over the limit returns 429 `daily_limit`.
 - The database stops an API query after 10 seconds. The answer is 503 `too_slow` (ADR 0026).
 
 ## 13. Non-functional requirements
@@ -514,6 +514,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - Load every owned resource by `(id, user_id)`. Return 404 if it isn't the caller's. IDs are UUIDv4.
 - The IDOR test suite covers every owned route.
 - `AUTH_DISABLED=true` is allowed only when `ENV=local`. Otherwise the app refuses to start.
+- The web app uses the authorisation code flow with PKCE and no client secret. Tokens are only in the session storage of the tab (ADR 0034).
 
 ### 15.3 API and input handling
 
