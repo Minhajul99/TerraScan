@@ -35,7 +35,7 @@ Early planning. No application code yet.
 | ML | PyTorch, Segmentation Models PyTorch, scikit-learn, ONNX Runtime |
 | MLOps | DVC, MLflow |
 | Cloud | Azure Container Apps, Static Web Apps, Database for PostgreSQL, Blob Storage, Entra External ID |
-| DevOps | Docker, Terraform, GitHub Actions, GitHub Container Registry |
+| DevOps | Docker, GitHub Actions, GitHub Container Registry |
 
 ## Data sources
 

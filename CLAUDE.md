@@ -37,7 +37,6 @@ terrascan/            Python package (shared by api, worker, ml)
 frontend/             React + TypeScript + MapLibre (Vite)
 notebooks/            Spikes only. No code that others import.
 config/               grid, splits.toml, region/, settings
-infra/                Terraform
 tests/                unit/, integration/, golden/
 docs/                 spec, plan, tasks, adr/, reviews/
 ```
@@ -48,7 +47,7 @@ docs/                 spec, plan, tasks, adr/, reviews/
 - Geospatial: rasterio, GDAL, pystac-client, planetary-computer, odc-stac, shapely, pyproj
 - ML: PyTorch, segmentation_models_pytorch, scikit-learn, ONNX Runtime, MLflow, DVC
 - Frontend: React, TypeScript (strict), Vite, MapLibre GL, Recharts
-- Infra: Docker Compose (local), Terraform + Azure Container Apps (cloud), GitHub Actions, GHCR
+- Infra: Docker Compose (local), Azure Container Apps, set up by hand (cloud, ADR 0035), GitHub Actions, GHCR
 
 ## Commands
 

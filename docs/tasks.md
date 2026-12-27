@@ -153,19 +153,21 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M8 Cloud
 
-- [ ] **T-8.1** Terraform: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Remote state in a private, versioned Blob.
+- [ ] **T-8.1** By hand in the portal: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Write the settings and their checks in `docs/cloud.md` (ADR 0035).
 - [ ] **T-8.2** Images built in CI and pushed to GHCR. (`docker` is already in `.github/dependabot.yml`.)
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), titiler (internal), explain (internal).
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
+  Done: the code (ADR 0035). Open: the identities in Azure, and one check there.
 - [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
 - [ ] **T-8.7** Network: no public DB, TLS enforced, internal-only ingress for TiTiler, MLflow and explain. OpenAPI docs off.
-  Done: the Terraform plan review confirms it.
+  Done: the checks in `docs/cloud.md` confirm it.
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
 - [ ] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again.
 - [ ] **T-8.10** Delete my account: remove the user's areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
+- [ ] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). Decide how it gets the files. Before T-8.3.
 
 ## M9 Evaluation + hardening
 
