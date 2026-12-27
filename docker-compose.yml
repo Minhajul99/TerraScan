@@ -31,12 +31,14 @@ services:
       TERRASCAN_AUTH_ISSUER: ${TERRASCAN_AUTH_ISSUER:-}
       TERRASCAN_AUTH_AUDIENCE: ${TERRASCAN_AUTH_AUDIENCE:-}
       TERRASCAN_AUTH_JWKS_URL: ${TERRASCAN_AUTH_JWKS_URL:-}
-      TERRASCAN_TITILER_URL: http://titiler:8000
+      TERRASCAN_STORAGE_DIR: /data
       TERRASCAN_EXPLAIN_URL: http://explain:8001
       TERRASCAN_API_HOST: 0.0.0.0   # inside the container, the port below is localhost only
     ports:
       - "127.0.0.1:8000:8000"
-    networks: [default, tiles]
+    volumes:
+      - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro   # for the map tiles (ADR 0038)
+    networks: [default, explain]
     depends_on:
       db: {condition: service_healthy}
     healthcheck:
@@ -72,26 +74,8 @@ services:
     tmpfs: [/tmp]
     restart: unless-stopped
 
-  # TiTiler opens any URL it is given (spec §15.4). So: no port, a network without internet
-  # access that only the API shares, and the files read-only.
-  titiler:
-    profiles: [app]
-    image: ghcr.io/developmentseed/titiler:2.5.1@sha256:c71447aad4d9fe3ad3917863c840f619cf70ca0fc9df9307a59e1989807fa576
-    environment:
-      PORT: "8000"
-      WEB_CONCURRENCY: "2"
-      GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
-    volumes:
-      - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro
-    networks: [tiles]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    read_only: true
-    tmpfs: [/tmp]
-    restart: unless-stopped
-
-  # Grad-CAM (spec §7.7). It has no sign-in, so like TiTiler: no port, no internet, files
-  # read-only. The API checks the owner first.
+  # Grad-CAM (spec §7.7). It has no sign-in, so: no port, a network without internet
+  # access that only the API shares, and the files read-only. The API checks the owner first.
   explain:
     profiles: [app]
     build: {context: ., target: explain}
@@ -101,7 +85,7 @@ services:
       TERRASCAN_EXPLAIN_HOST: 0.0.0.0   # inside the container, there is no port outside
     volumes:
       - ${TERRASCAN_BLOB_DIR:-./data/blob}:/data:ro
-    networks: [tiles]
+    networks: [explain]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     read_only: true
@@ -110,7 +94,7 @@ services:
 
 networks:
   default:
-  tiles:
+  explain:
     internal: true
 
 volumes:
