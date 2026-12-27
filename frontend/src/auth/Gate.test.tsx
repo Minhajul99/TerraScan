@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { answer } from "../test/api";
 import { FakeIdentity } from "../test/identity";
 import { Gate } from "./Gate";
+import { resetProfile } from "./profile";
 import { resetSession, startSession } from "./session";
 
 jest.mock("../map/MapView", () => ({ MapView: () => <div>map</div> }));
@@ -10,6 +11,8 @@ jest.mock("../App", () => ({ App: () => <div>the app</div> }));
 
 afterEach(() => {
   act(resetSession);
+  resetProfile();
+  window.sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 
@@ -71,4 +74,81 @@ test("the credits are open to everybody", async () => {
   window.history.replaceState(null, "", "/#credits");
   await open(null);
   expect(screen.getByRole("heading", { name: "Privacy" })).toBeInTheDocument();
+});
+
+/** Microsoft, with somebody who has these names. */
+function graph(me: object): RequestInit[] {
+  const saved: RequestInit[] = [];
+  global.fetch = jest.fn((_url: string, options: RequestInit) => {
+    if (options.method === "PATCH") saved.push(options);
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(me) });
+  }) as unknown as typeof fetch;
+  return saved;
+}
+
+async function arrive() {
+  const identity = new FakeIdentity("token");
+  identity.forProfile = "for-microsoft";
+  render(<Gate />);
+  await act(() => startSession(identity));
+  return identity;
+}
+
+test("a new account without names asks for them once, before the app", async () => {
+  const saved = graph({ givenName: null, surname: null });
+  await arrive();
+  expect(screen.getByRole("heading", { name: "Finish your account" })).toBeInTheDocument();
+  expect(screen.queryByText("the app")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Your profile" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Anna" } });
+  fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Smith" } });
+  fireEvent.click(screen.getByRole("button", { name: "Go to the map" }));
+  await waitFor(() => {
+    expect(screen.getByText("the app")).toBeInTheDocument();
+  });
+  expect(saved).toHaveLength(1);
+});
+
+test("asks only for the part that Google did not give", async () => {
+  graph({ givenName: "Anna", surname: "" });
+  await arrive();
+  expect(screen.getByLabelText("First name")).toHaveValue("Anna");
+  expect(screen.getByLabelText("Last name")).toHaveValue("");
+});
+
+test("somebody with names goes straight to the app, and is not checked again", async () => {
+  graph({ givenName: "Anna", surname: "Smith" });
+  await arrive();
+  expect(screen.getByText("the app")).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  resetProfile();
+  await arrive();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("the app opens when Microsoft does not give the profile", async () => {
+  global.fetch = jest.fn(() => Promise.reject(new TypeError("no network")));
+  await arrive();
+  expect(screen.getByText("the app")).toBeInTheDocument();
+});
+
+test("the app does not wait for a slow profile", async () => {
+  jest.useFakeTimers();
+  try {
+    global.fetch = jest.fn(() => new Promise<Response>(() => undefined));
+    const identity = new FakeIdentity("token");
+    identity.forProfile = "for-microsoft";
+    render(<Gate />);
+    let started: Promise<void> | undefined;
+    act(() => {
+      started = startSession(identity);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(4000);
+      await started;
+    });
+    expect(screen.getByText("the app")).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
 });
