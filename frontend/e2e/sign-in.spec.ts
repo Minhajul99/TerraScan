@@ -37,7 +37,18 @@ interface Service {
   accepts: boolean;
   /** Seconds until a token ends. */
   lasts: number;
+  /** What Microsoft knows about the user. */
+  me: Record<string, unknown>;
+  /** What our API knows about the user. */
+  extras: { birthday: string | null; phone: string | null; picture: string | null };
 }
+
+const ANNA = {
+  givenName: "Anna",
+  surname: "Smith",
+  mail: null,
+  identities: [{ signInType: "emailAddress", issuer: "x", issuerAssignedId: "anna@example.com" }],
+};
 
 async function standIn(page: Page): Promise<Service> {
   const service: Service = {
@@ -48,8 +59,10 @@ async function standIn(page: Page): Promise<Service> {
     renews: true,
     accepts: true,
     lasts: 3600,
+    me: { ...ANNA },
+    extras: { birthday: null, phone: null, picture: null },
   };
-  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*" };
   let nonce = "";
 
   await page.route(/^https:\/\//, (route) => route.abort()); // no other server
@@ -96,7 +109,7 @@ async function standIn(page: Page): Promise<Service> {
         headers: cors,
         json: {
           token_type: "Bearer",
-          scope: `openid profile offline_access ${SIGN_IN.VITE_AUTH_SCOPE}`,
+          scope: sent.get("scope"), // a token is for one service only
           expires_in: service.lasts,
           access_token: `token-${String(service.exchanged.length)}`,
           refresh_token: "renew",
@@ -112,6 +125,13 @@ async function standIn(page: Page): Promise<Service> {
     }
   });
 
+  await page.route(/^https:\/\/graph\.microsoft\.com\/v1\.0\/me(\?|$)/, async (route) => {
+    const sent = route.request();
+    if (sent.method() === "PATCH") Object.assign(service.me, sent.postDataJSON());
+    if (sent.method() === "GET") await route.fulfill({ headers: cors, json: service.me });
+    else await route.fulfill({ status: 204, headers: { ...cors, "Access-Control-Allow-Headers": "authorization, content-type" } });
+  });
+
   await page.route(/\/api\/v1\//, async (route) => {
     const { authorization } = route.request().headers();
     const path = new URL(route.request().url()).pathname;
@@ -122,6 +142,16 @@ async function standIn(page: Page): Promise<Service> {
     service.tokens.push(authorization);
     if (!authorization) service.open.push(path);
     const refused = !authorization || !service.accepts;
+    if (!refused && path.includes("/profile")) {
+      const sent = route.request();
+      if (sent.method() === "POST") {
+        const { jpeg, ...details } = sent.postDataJSON() as { jpeg?: string | null };
+        Object.assign(service.extras, details);
+        if (jpeg !== undefined) service.extras.picture = jpeg && `data:image/jpeg;base64,${jpeg}`;
+      }
+      await route.fulfill({ headers: cors, json: service.extras });
+      return;
+    }
     const json = refused
       ? { error: { code: "unauthorised", message: "Sign in to use this." } }
       : path.endsWith("/fires")
@@ -144,6 +174,7 @@ function blocked(page: Page): string[] {
 }
 
 const header = (page: Page) => page.getByRole("banner");
+const openMenu = (page: Page) => header(page).getByRole("button", { name: "Your account" }).click();
 const signIn = async (page: Page) => {
   await header(page).getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Continue" }).click();
@@ -182,6 +213,7 @@ test("signs in, asks with the token, stays signed in, and signs out", async ({ p
   await expect(page.getByText(/No known fires/)).toBeVisible();
   expect(service.asked).toHaveLength(1);
 
+  await openMenu(page);
   await header(page).getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
   await page.goto("/");
@@ -232,13 +264,69 @@ test("asks to sign in when the API refuses the token", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Your sign-in has ended");
 });
 
+test("asks a new user for a name, once, and changes it on the profile page", async ({ page }) => {
+  const wrong = blocked(page);
+  const service = await standIn(page);
+  service.me = { ...ANNA, givenName: null, surname: null };
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Finish your account" })).toBeVisible();
+  expect(service.tokens).toEqual([]); // our API is not asked before
+  await page.getByLabel("First name").fill("Anna");
+  await page.getByLabel("Last name").fill("Smith");
+  await page.getByRole("button", { name: "Go to the map" }).click();
+  await expect(page.getByText(/No known fires/)).toBeVisible();
+  expect(service.me).toMatchObject({ givenName: "Anna", surname: "Smith", displayName: "Anna Smith" });
+  // The token for the profile is another one, and our API never gets it.
+  expect(service.exchanged[1]?.get("scope")).toContain("https://graph.microsoft.com/User.ReadWrite");
+  expect(new Set(service.tokens)).toEqual(new Set(["Bearer token-1"]));
+
+  await openMenu(page);
+  await header(page).getByRole("link", { name: "Your profile" }).click();
+  await expect(page.getByText("anna@example.com").first()).toBeVisible();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await page.getByLabel("Last name").fill("Smith-Jones");
+  await page.getByLabel("Country").fill("Canada");
+  await page.getByLabel("Birthday").fill("1990-08-03");
+  await page.getByLabel("Phone number").fill("call me");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByLabel("Phone number")).toBeFocused(); // the browser refuses it
+  await page.getByLabel("Phone number").fill("+1 (709) 555-0100");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  expect(service.me).toMatchObject({ surname: "Smith-Jones", country: "Canada", city: null });
+  expect(service.extras).toMatchObject({ birthday: "1990-08-03", phone: "+1 (709) 555-0100" });
+
+  // A large picture gets small and square in the browser.
+  const buffer = await page.screenshot();
+  await page.getByLabel("Picture file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer });
+  const picture = page.getByRole("img", { name: "Your picture" });
+  await expect(picture).toBeVisible();
+  expect(await picture.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([256, 256]);
+  const jpeg = Buffer.from(service.extras.picture?.split(",")[1] ?? "", "base64");
+  expect(jpeg.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+  expect(jpeg.subarray(-2).toString("hex")).toBe("ffd9");
+  expect(jpeg.length).toBeLessThan(100_000);
+  await page.getByLabel("Picture file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: Buffer.from("no") });
+  await expect(page.getByRole("alert")).toContainText("cannot be used");
+
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("heading", { name: "Microsoft" })).toBeVisible();
+  expect(service.asked[1]?.get("prompt")).toBe("login");
+  expect(service.asked[1]?.get("login_hint")).toBe("anna@example.com");
+  await page.getByRole("link", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
+  expect(wrong).toEqual([]);
+});
+
 for (const { width, height } of SCREENS) {
   test(`fits a screen of ${String(width)} x ${String(height)}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
-    await standIn(page);
+    const service = await standIn(page);
+    service.me = { ...ANNA, surname: null };
     const fits = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      const inside = header(page).locator("h1, button, .steps");
+      const inside = header(page).locator("h1, .help, .sign-in, .account-button, .steps");
       const boxes = [];
       for (const part of await inside.all()) {
         const box = (await part.isVisible()) ? await part.boundingBox() : null;
@@ -259,8 +347,28 @@ for (const { width, height } of SCREENS) {
     await fits();
     await page.screenshot({ path: info.outputPath("option.png") });
     await signIn(page);
+    await page.getByLabel("Last name").fill("Smith");
+    await fits();
+    await page.screenshot({ path: info.outputPath("finish.png") });
+    await page.getByRole("button", { name: "Go to the map" }).click();
     await expect(page.getByRole("heading", { name: "Choose a fire" })).toBeVisible();
     await fits();
     await page.screenshot({ path: info.outputPath("signed-in.png") });
+    await openMenu(page);
+    await expect(header(page).getByRole("link", { name: "Your profile" })).toBeInViewport({ ratio: 1 });
+    // Nothing of the map lies over it, also not at its edge.
+    const onTop = await page.locator(".account-menu a").evaluate((link) => {
+      const { right, top, height } = link.getBoundingClientRect();
+      return document.elementFromPoint(right - 4, top + height / 2) === link;
+    });
+    expect(onTop).toBe(true);
+    await page.screenshot({ path: info.outputPath("menu.png") });
+    await header(page).getByRole("link", { name: "Your profile" }).click();
+    await page.getByRole("button", { name: "Change password" }).click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath("profile.png"), fullPage: true });
+    await page.getByRole("button", { name: "Edit details" }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath("edit.png"), fullPage: true });
   });
 }
