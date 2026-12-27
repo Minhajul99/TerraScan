@@ -165,9 +165,11 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: the checks in `docs/cloud.md` confirm it.
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
 - [ ] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again.
-- [ ] **T-8.10** Delete my account: remove the user's areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
+- [ ] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
 - [ ] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). Decide how it gets the files. Before T-8.3.
+- [ ] **T-8.13** Profile page, with first and last name for every new account, and optional details and a picture (ADR 0036, ADR 0037).
+  Done: the web app and the API, tested with a stand-in for Microsoft. Open: the settings in Entra, and one check with real accounts.
 
 ## M9 Evaluation + hardening
 
