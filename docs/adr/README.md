@@ -16,7 +16,7 @@ Rules:
 | [0004](0004-train-across-canada.md) | Train on wildfires across Canada | Accepted |
 | [0005](0005-nl-fires-held-out-for-testing.md) | Hold out all NL fires for testing | Accepted |
 | [0006](0006-likely-affected-wording.md) | Report buildings as "likely affected", never "destroyed" | Accepted |
-| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted |
+| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted (Terraform superseded by 0035) |
 | [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
 | [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
@@ -44,3 +44,4 @@ Rules:
 | [0032](0032-tiles-in-groups-and-stopping.md) | Neighbouring tiles together, and stopping a job | Proposed |
 | [0033](0033-recovery-on-the-map.md) | Recovery on the map | Proposed |
 | [0034](0034-accounts-and-sign-in.md) | Accounts and sign-in | Proposed |
+| [0035](0035-manual-azure-setup-and-identities.md) | Azure set up by hand, and identities instead of keys | Proposed |
