@@ -85,13 +85,26 @@ export function Credits() {
           Their server sees the same, but only while the map is in 3D or tilted.
         </li>
         <li>
+          Accounts are kept by Microsoft Entra External ID. You sign in on Microsoft’s page, which uses
+          its own cookies. Microsoft has your email address and password. TerraScan never sees your
+          password, and keeps only an account number.
+        </li>
+        <li>
+          If you sign in with Google instead, Google learns that you use TerraScan, and gives your name
+          and email address to Microsoft. TerraScan itself still keeps only an account number.
+        </li>
+        <li>
+          While you are signed in, this browser tab remembers it. That ends when you sign out or close
+          the tab.
+        </li>
+        <li>
           TerraScan keeps the areas that you analyse, their dates and their results. Only you can
           open them.
         </li>
         <li>
           Buildings and roads have no addresses and no names of people, here or in our database.
         </li>
-        <li>There is no advertising and no tracking, and the site sets no cookies.</li>
+        <li>There is no advertising and no tracking, and TerraScan itself sets no cookies.</li>
       </ul>
     </main>
   );
