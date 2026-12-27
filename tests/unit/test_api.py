@@ -148,7 +148,10 @@ def test_env_is_strict_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TERRASCAN_API_DATABASE_URL", NO_DATABASE)
     for name in ("ISSUER", "AUDIENCE", "JWKS_URL"):
         monkeypatch.setenv(f"TERRASCAN_AUTH_{name}", "https://issuer.test")
-    assert ApiSettings(_env_file=None).env == "cloud"  # type: ignore[call-arg]
+    monkeypatch.delenv("TERRASCAN_JOBS_PER_DAY", raising=False)
+    found = ApiSettings(_env_file=None)  # type: ignore[call-arg]
+    assert found.env == "cloud"
+    assert found.jobs_per_day == 20  # anybody can make an account (ADR 0034)
 
 
 def test_an_unknown_env_is_refused() -> None:

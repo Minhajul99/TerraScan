@@ -46,7 +46,7 @@ class ApiSettings(BaseSettings):
     )
     user_jobs_per_day: int = Field(default=10, validation_alias="TERRASCAN_USER_JOBS_PER_DAY")
     user_running_jobs: int = Field(default=2, validation_alias="TERRASCAN_USER_RUNNING_JOBS")
-    jobs_per_day: int = Field(default=100, validation_alias="TERRASCAN_JOBS_PER_DAY")
+    jobs_per_day: int = Field(default=20, validation_alias="TERRASCAN_JOBS_PER_DAY")
 
     @model_validator(mode="after")
     def _check_sign_in(self) -> Self:
