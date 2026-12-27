@@ -86,12 +86,17 @@ export function Credits() {
         </li>
         <li>
           Accounts are kept by Microsoft Entra External ID. You sign in on Microsoft’s page, which uses
-          its own cookies. Microsoft has your email address and password. TerraScan never sees your
-          password, and keeps only an account number.
+          its own cookies. Microsoft has your name, email address and password, and your city, province
+          or state and country if you add them. TerraScan never sees your password.
+        </li>
+        <li>
+          If you add a birthday, a phone number or a picture to your profile, TerraScan keeps them in
+          its own database. Only you see them, and you can remove them on your profile page. The
+          picture is made small in your browser, without hidden details such as where it was taken.
         </li>
         <li>
           If you sign in with Google instead, Google learns that you use TerraScan, and gives your name
-          and email address to Microsoft. TerraScan itself still keeps only an account number.
+          and email address to Microsoft.
         </li>
         <li>
           While you are signed in, this browser tab remembers it. That ends when you sign out or close
