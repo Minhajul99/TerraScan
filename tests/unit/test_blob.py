@@ -1,6 +1,7 @@
 """Files in Azure Blob Storage, with a container in memory (ADR 0035)."""
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -11,7 +12,7 @@ from azure.core.exceptions import ResourceNotFoundError
 from pydantic import ValidationError
 
 from terrascan.grid.tiling import TileId, tile_bounds
-from terrascan.pipeline.blob import BlobStorage
+from terrascan.pipeline.blob import BlobStorage, Copies
 from terrascan.pipeline.source import tile_geobox
 from terrascan.pipeline.storage import FolderStorage, open_storage
 from terrascan.worker.settings import StorageSettings
@@ -54,7 +55,7 @@ def container() -> Container:
 
 @pytest.fixture
 def storage(container: Any, tmp_path: Path) -> BlobStorage:
-    return BlobStorage(container, tmp_path / "models")
+    return BlobStorage(container, tmp_path / "models", Copies(tmp_path / "files"))
 
 
 def test_a_raster_comes_back_the_same(storage: BlobStorage, container: Container) -> None:
@@ -93,9 +94,41 @@ def test_a_model_is_downloaded_once(storage: BlobStorage, container: Container) 
     assert [f.name for f in first.parent.iterdir()] == ["model.onnx"]
 
 
+def test_a_finished_file_is_downloaded_once(storage: BlobStorage, container: Container) -> None:
+    container.blobs["jobs/a/best.tif"] = b"a map"
+    with ThreadPoolExecutor(8) as threads:  # a map asks for many tiles together
+        found = set(threads.map(storage.finished, ["jobs/a/best.tif"] * 32))
+    (file,) = found
+    assert file.read_bytes() == b"a map"
+    assert container.downloads == 1
+    file.unlink()  # somebody cleaned the temporary folder
+    assert storage.finished("jobs/a/best.tif").read_bytes() == b"a map"
+    with pytest.raises(FileNotFoundError):
+        storage.finished("jobs/a/other.tif")
+
+
+def test_old_copies_make_room(tmp_path: Path) -> None:
+    now = 0.0
+    copies = Copies(tmp_path, max_bytes=25, clock=lambda: now)
+
+    def save(target: Path) -> None:
+        target.write_bytes(b"0123456789")
+
+    for name in ("a", "b"):
+        copies.get(name, save)
+        now += 100
+    copies.get("a", save)
+    now += 100
+    copies.get("c", save)
+    assert {f.name for f in tmp_path.iterdir()} == {"a", "c"}  # b was not used for longest
+    copies.get("d", save)
+    copies.get("e", save)
+    assert {f.name for f in tmp_path.iterdir()} == {"c", "d", "e"}  # these can still be open
+
+
 @pytest.mark.parametrize("bad", ["../x.tif", "a/../x.tif", "/x.tif", "https://x/y.tif", ""])
 def test_paths_are_checked_here_too(storage: BlobStorage, container: Container, bad: str) -> None:
-    for use in (storage.read_raster, lambda p: storage.fetch(p, "")):
+    for use in (storage.read_raster, storage.finished, lambda p: storage.fetch(p, "")):
         with pytest.raises(ValueError, match="path"):
             use(bad)
     with pytest.raises(ValueError, match="path"), storage.writing(bad):

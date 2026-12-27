@@ -90,6 +90,10 @@ class Storage(ABC):
     def fetch(self, path: str, sha256: str) -> Path:
         """A local file, for example a model. The caller still has to check its sha256."""
 
+    @abstractmethod
+    def finished(self, path: str) -> Path:
+        """A local copy of a file that never changes again, to read many times."""
+
     def write_raster(
         self, path: str, data: NDArray[Any], geobox: GeoBox, nodata: float | None
     ) -> None:
@@ -146,6 +150,9 @@ class FolderStorage(Storage):
             yield file
 
     def fetch(self, path: str, sha256: str) -> Path:
+        return self.finished(path)
+
+    def finished(self, path: str) -> Path:
         file = self.root / checked(path)
         if not file.is_file():
             raise FileNotFoundError(path)
@@ -155,9 +162,12 @@ class FolderStorage(Storage):
 @lru_cache(maxsize=1)
 def _blob_storage(url: str) -> Storage:
     # Imported here, because local work does not need it.
-    from terrascan.pipeline.blob import BlobStorage, container_client
+    from terrascan.pipeline.blob import BlobStorage, Copies, container_client
 
-    return BlobStorage(container_client(url), Path(tempfile.gettempdir()) / "terrascan-models")
+    folder = Path(tempfile.gettempdir())
+    return BlobStorage(
+        container_client(url), folder / "terrascan-models", Copies(folder / "terrascan-files")
+    )
 
 
 def open_storage(location: str) -> Storage:
