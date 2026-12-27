@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
 from threading import Thread
 from typing import Any
 
@@ -381,7 +382,9 @@ def test_the_stream_sends_changes_until_the_end(
         assert response.headers["content-type"].startswith("text/event-stream")
         got = [e["status"] for e in read_events(response)]
     thread.join()
-    assert got == ["queued", "running", "succeeded"]
+    # The job is read before its tiles. When it finishes in between, "running" comes once more,
+    # with the new number of tiles.
+    assert [status for status, _ in groupby(got)] == ["queued", "running", "succeeded"]
     app: Any = api.app
     assert not app.state.open_streams
 
