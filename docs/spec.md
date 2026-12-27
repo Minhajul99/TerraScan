@@ -417,6 +417,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | Table | Key columns |
 |-------|-------------|
 | `users` | id (uuid), entra_oid, created_at |
+| `user_details` | user_id, birthday, phone, picture. All optional (ADR 0037) |
 | `areas` | id, user_id, name, geom |
 | `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
 | `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, merge_attempts, merge_lease_until, traceparent, created_at, finished_at (ADR 0023) |
@@ -448,6 +449,8 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | GET | `/fires?bbox=&year=` | Known fires to pick from, with rough outlines for the map view (ADR 0026) |
 | GET | `/fires/{id}` | One fire, with an outline that a job accepts |
 | POST | `/areas`, GET `/areas` | Save and list areas |
+| GET | `/profile` | The optional details of the user who asks: birthday, phone number and picture (ADR 0037) |
+| POST | `/profile`, `/profile/picture` | Change or remove them |
 | POST | `/windows/suggest` | Default windows and season info for an area and fire start date. Checks the user's own windows instead when they are given. |
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
 | GET | `/jobs/{id}` | Status, task counts, timings, newest image dates |
@@ -517,6 +520,8 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - The IDOR test suite covers every owned route.
 - `AUTH_DISABLED=true` is allowed only when `ENV=local`. Otherwise the app refuses to start.
 - The web app uses the authorisation code flow with PKCE and no client secret. Tokens are only in the session storage of the tab (ADR 0034).
+- Names and email addresses are kept only at Microsoft. The profile page reads and changes them there. Our API and database never get them (ADR 0036). The same is true for city, state and country.
+- A user may add a birthday, a phone number and a picture. They are in our database, and only the user gets them (ADR 0037). They are never in a log.
 
 ### 15.3 API and input handling
 
@@ -538,7 +543,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 ### 15.5 Sensitive outputs
 
 - Asset results are only visible to the job owner. There is no public or anonymous view of likely-affected buildings.
-- No addresses, owner names or other personal data are stored or shown. Only footprints, the source and the severity class.
+- For buildings and roads, no addresses, owner names or other personal data are stored or shown. Only footprints, the source and the severity class.
 - Every damage view and export carries the disclaimer: "Likely affected, from 10 m satellite data. Not a damage assessment."
 - API field names and UI copy never use "destroyed" or "damaged" for a single building. A test checks the UI strings and API schema for those words.
 
@@ -557,8 +562,8 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - No public endpoint (VNet, or a firewall limited to the Container Apps environment). TLS is required. In Azure the apps log in with a token of their managed identity, and check the certificate of the server (ADR 0035).
 - Roles:
   - `terrascan_migrate`: owns the tables and runs the migrations.
-  - `terrascan_api`: reads all tables. Inserts and updates users, areas, jobs and job tiles only.
-  - `terrascan_worker`: reads jobs, fires, assets and model versions. Writes job progress, the queue, cache and results tables. No access to users or areas.
+  - `terrascan_api`: reads all tables. Inserts and updates users, user details, areas, jobs and job tiles only.
+  - `terrascan_worker`: reads jobs, fires, assets and model versions. Writes job progress, the queue, cache and results tables. No access to users, user details or areas.
 - The roles cannot log in. Logins are members of one role (ADR 0022).
 - No app connects as admin.
 
