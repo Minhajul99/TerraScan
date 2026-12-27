@@ -1,0 +1,266 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { SIGN_IN, SIGN_IN_URL } from "./addresses";
+
+// Signing in with the real library of Microsoft, in the built app with its security policy. The
+// service of Microsoft and our API are stand-ins, so this needs no account and no other service.
+test.use({ baseURL: SIGN_IN_URL });
+
+const TENANT = new URL(SIGN_IN.VITE_AUTH_AUTHORITY);
+const ISSUER = `https://${TENANT.pathname.slice(1)}.ciamlogin.com${TENANT.pathname}/v2.0`;
+const JOB = "/#job=3f2b8c1e-0000-4000-8000-00000000abcd";
+const SCREENS = [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+  { width: 568, height: 320 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1366, height: 768 },
+  { width: 2560, height: 1440 },
+];
+
+const base64 = (data: object) => Buffer.from(JSON.stringify(data)).toString("base64url");
+
+interface Service {
+  /** The questions that arrived at the sign-in page. */
+  asked: URLSearchParams[];
+  /** What the web app sent to get a token. */
+  exchanged: URLSearchParams[];
+  /** The tokens that our API got. */
+  tokens: (string | undefined)[];
+  /** Requests to our API without a token. */
+  open: string[];
+  /** false: no token can be renewed any more. */
+  renews: boolean;
+  /** What our API answers. */
+  accepts: boolean;
+  /** Seconds until a token ends. */
+  lasts: number;
+}
+
+async function standIn(page: Page): Promise<Service> {
+  const service: Service = {
+    asked: [],
+    exchanged: [],
+    tokens: [],
+    open: [],
+    renews: true,
+    accepts: true,
+    lasts: 3600,
+  };
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+  let nonce = "";
+
+  await page.route(/^https:\/\//, (route) => route.abort()); // no other server
+  await page.route(/^https:\/\/[^/]*ciamlogin\.com\//, async (route) => {
+    const url = new URL(route.request().url());
+    const at = `${TENANT.href}/oauth2/v2.0`;
+    if (url.pathname.endsWith("/openid-configuration")) {
+      await route.fulfill({
+        headers: cors,
+        json: {
+          issuer: ISSUER,
+          authorization_endpoint: `${at}/authorize`,
+          token_endpoint: `${at}/token`,
+          end_session_endpoint: `${at}/logout`,
+          jwks_uri: `${TENANT.href}/discovery/v2.0/keys`,
+        },
+      });
+    } else if (url.pathname.endsWith("/authorize")) {
+      const question = url.searchParams;
+      service.asked.push(question);
+      nonce = question.get("nonce") ?? "";
+      const back = (answer: Record<string, string>) =>
+        `${question.get("redirect_uri") ?? ""}/#${new URLSearchParams({ ...answer, state: question.get("state") ?? "" }).toString()}`;
+      const link = (href: string, name: string) => `<a href="${href.replaceAll("&", "&amp;")}">${name}</a>`;
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<h1>Microsoft</h1>${link(back({ code: "one-time" }), "Continue")}
+          ${link(back({ error: "access_denied", error_description: "AADB2C90091" }), "Cancel")}`,
+      });
+    } else if (url.pathname.endsWith("/token")) {
+      const sent = new URLSearchParams(route.request().postData() ?? "");
+      service.exchanged.push(sent);
+      if (sent.get("grant_type") === "refresh_token" && !service.renews) {
+        await route.fulfill({
+          status: 400,
+          headers: cors,
+          json: { error: "invalid_grant", error_description: "AADSTS700084", error_codes: [700084] },
+        });
+        return;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const id = { iss: ISSUER, aud: SIGN_IN.VITE_AUTH_CLIENT_ID, sub: "s", oid: "o", tid: TENANT.pathname.slice(1), nonce, iat: now, exp: now + 3600, ver: "2.0" };
+      await route.fulfill({
+        headers: cors,
+        json: {
+          token_type: "Bearer",
+          scope: `openid profile offline_access ${SIGN_IN.VITE_AUTH_SCOPE}`,
+          expires_in: service.lasts,
+          access_token: `token-${String(service.exchanged.length)}`,
+          refresh_token: "renew",
+          refresh_token_expires_in: 86400,
+          id_token: `${base64({ alg: "RS256", typ: "JWT" })}.${base64(id)}.x`,
+          client_info: base64({ uid: "o", utid: TENANT.pathname.slice(1) }),
+        },
+      });
+    } else if (url.pathname.endsWith("/logout")) {
+      await route.fulfill({ contentType: "text/html", body: "<h1>Signed out</h1>" });
+    } else {
+      await route.abort();
+    }
+  });
+
+  await page.route(/\/api\/v1\//, async (route) => {
+    const { authorization } = route.request().headers();
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    service.tokens.push(authorization);
+    if (!authorization) service.open.push(path);
+    const refused = !authorization || !service.accepts;
+    const json = refused
+      ? { error: { code: "unauthorised", message: "Sign in to use this." } }
+      : path.endsWith("/fires")
+        ? { type: "FeatureCollection", features: [], truncated: false }
+        : { error: { code: "not_found", message: "There is no such job." } };
+    const status = refused ? 401 : path.endsWith("/fires") ? 200 : 404;
+    await route.fulfill({ status, headers: cors, json });
+  });
+  return service;
+}
+
+/** What the security policy of the page blocked. */
+function blocked(page: Page): string[] {
+  const found: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) found.push(message.text());
+  });
+  page.on("pageerror", (error) => found.push(error.message));
+  return found;
+}
+
+const header = (page: Page) => page.getByRole("banner");
+const signIn = async (page: Page) => {
+  await header(page).getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Continue" }).click();
+};
+
+test("a visitor sees the options, and our API hears nothing", async ({ page }) => {
+  const wrong = blocked(page);
+  const service = await standIn(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "See what a wildfire burned" })).toBeVisible();
+  await page.getByText("Find buildings and roads").click();
+  await expect(page.getByText(/likely affected/)).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(service.tokens).toEqual([]);
+  expect(await page.context().cookies()).toEqual([]);
+  expect(wrong).toEqual([]);
+});
+
+test("signs in, asks with the token, stays signed in, and signs out", async ({ page }) => {
+  const wrong = blocked(page);
+  const service = await standIn(page);
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Choose a fire" })).toBeVisible();
+  await expect(page.getByText(/No known fires/)).toBeVisible();
+  expect(service.asked[0]?.get("code_challenge_method")).toBe("S256");
+  expect(service.asked[0]?.get("scope")).toContain(SIGN_IN.VITE_AUTH_SCOPE);
+  expect(service.exchanged[0]?.get("code_verifier")).toBeTruthy();
+  expect(service.exchanged[0]?.has("client_secret")).toBe(false);
+  expect(new Set(service.tokens)).toEqual(new Set(["Bearer token-1"]));
+  expect(page.url()).toBe(`${SIGN_IN_URL}/`); // no code and no token in the address
+  expect(await page.evaluate(() => Object.keys(window.localStorage).filter((key) => /token/i.test(key)))).toEqual([]);
+  expect(await page.context().cookies()).toEqual([]);
+
+  await page.reload();
+  await expect(page.getByText(/No known fires/)).toBeVisible();
+  expect(service.asked).toHaveLength(1);
+
+  await header(page).getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Create a free account" })).toBeVisible();
+  expect(service.open).toEqual([]);
+  expect(wrong).toEqual([]);
+});
+
+test("makes an account from the page of a job, and comes back to it", async ({ page }) => {
+  const service = await standIn(page);
+  await page.goto(JOB);
+  await page.getByRole("button", { name: "Create a free account" }).click();
+  await page.getByRole("link", { name: "Continue" }).click();
+  await expect(page.getByText("There is no such job.")).toBeVisible();
+  expect(service.asked[0]?.get("prompt")).toBe("create");
+  expect(page.url()).toBe(SIGN_IN_URL + JOB);
+});
+
+test("goes back to the options after Cancel, and can try again", async ({ page }) => {
+  await standIn(page);
+  await page.goto("/");
+  await header(page).getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(page.getByRole("alert")).toContainText("did not finish");
+  expect(page.url()).toBe(`${SIGN_IN_URL}/`);
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Choose a fire" })).toBeVisible();
+});
+
+test("renews a token that ends, and asks to sign in when that fails", async ({ page }) => {
+  const service = await standIn(page);
+  service.lasts = 1; // the library renews a token five minutes before its end, so always
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByText(/No known fires/)).toBeVisible();
+  await expect.poll(() => service.exchanged.map((sent) => sent.get("grant_type"))).toContain("refresh_token");
+  service.renews = false;
+  await page.getByLabel("Year").selectOption("2023");
+  await expect(page.getByRole("alert")).toContainText("Your sign-in has ended");
+  expect(service.open).toEqual([]);
+});
+
+test("asks to sign in when the API refuses the token", async ({ page }) => {
+  const service = await standIn(page);
+  await page.goto("/");
+  service.accepts = false;
+  await signIn(page);
+  await expect(page.getByRole("alert")).toContainText("Your sign-in has ended");
+});
+
+for (const { width, height } of SCREENS) {
+  test(`fits a screen of ${String(width)} x ${String(height)}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await standIn(page);
+    const fits = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const inside = header(page).locator("h1, button, .steps");
+      const boxes = [];
+      for (const part of await inside.all()) {
+        const box = (await part.isVisible()) ? await part.boundingBox() : null;
+        if (box) boxes.push(box);
+      }
+      boxes.sort((a, b) => a.x - b.x);
+      for (const [i, box] of boxes.entries()) {
+        const next = boxes[i + 1];
+        expect(box.x + box.width).toBeLessThanOrEqual(next ? next.x : width);
+      }
+    };
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "See what a wildfire burned" })).toBeVisible();
+    await fits();
+    await page.screenshot({ path: info.outputPath("visitor.png") });
+    await page.getByText("Follow the recovery").click();
+    await page.getByRole("button", { name: "Create a free account" }).click({ trial: true });
+    await fits();
+    await page.screenshot({ path: info.outputPath("option.png") });
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "Choose a fire" })).toBeVisible();
+    await fits();
+    await page.screenshot({ path: info.outputPath("signed-in.png") });
+  });
+}
