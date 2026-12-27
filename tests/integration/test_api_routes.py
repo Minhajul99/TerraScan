@@ -954,3 +954,83 @@ def test_every_route_but_health_needs_a_token(api: TestClient, foreign: dict[str
 def test_a_token_of_an_hour_ago_does_not_work(api: TestClient) -> None:
     old = sign_in("alice", seconds=-timedelta(hours=1).total_seconds())
     assert api.get(f"{API}/areas", headers=old).status_code == 401
+
+
+# The profile (ADR 0037)
+
+JPEG = b"\xff\xd8\xff\xe0 a small picture \xff\xd9"
+EMPTY = {"birthday": None, "phone": None, "picture": None}
+DETAILS = {"birthday": "1990-08-03", "phone": "+1 (709) 555-0100"}
+
+
+def as_text(jpeg: bytes) -> str:
+    return base64.b64encode(jpeg).decode()
+
+
+def test_a_profile_is_empty_until_the_user_adds_something(api: TestClient) -> None:
+    assert api.get(f"{API}/profile", headers=ALICE).json() == EMPTY
+    saved = api.post(f"{API}/profile", json=DETAILS, headers=ALICE)
+    assert (saved.status_code, saved.json()) == (200, EMPTY | DETAILS)
+    picture = api.post(f"{API}/profile/picture", json={"jpeg": as_text(JPEG)}, headers=ALICE)
+    everything = DETAILS | {"picture": f"data:image/jpeg;base64,{as_text(JPEG)}"}
+    assert picture.json() == everything
+    answer = api.get(f"{API}/profile", headers=ALICE)
+    assert answer.json() == everything
+    assert answer.headers["cache-control"] == "no-store"
+
+
+def test_everything_in_a_profile_can_be_removed(live: Any, api: TestClient) -> None:
+    api.post(f"{API}/profile", json=DETAILS, headers=ALICE)
+    api.post(f"{API}/profile/picture", json={"jpeg": as_text(JPEG)}, headers=ALICE)
+    api.post(f"{API}/profile", json={"birthday": None, "phone": None}, headers=ALICE)
+    assert api.post(f"{API}/profile/picture", json={"jpeg": None}, headers=ALICE).json() == EMPTY
+    with live.admin.begin() as db:
+        kept = db.execute(text("SELECT birthday, phone, picture FROM user_details")).one()
+    assert tuple(kept) == (None, None, None)
+
+
+def test_nobody_else_sees_or_changes_a_profile(api: TestClient) -> None:
+    api.post(f"{API}/profile", json=DETAILS, headers=ALICE)
+    api.post(f"{API}/profile/picture", json={"jpeg": as_text(JPEG)}, headers=ALICE)
+    assert api.get(f"{API}/profile", headers=BOB).json() == EMPTY
+    api.post(f"{API}/profile", json={"birthday": None, "phone": "12345"}, headers=BOB)
+    api.post(f"{API}/profile/picture", json={"jpeg": None}, headers=BOB)
+    hers = api.get(f"{API}/profile", headers=ALICE).json()
+    assert hers["phone"] == DETAILS["phone"]
+    assert hers["picture"] is not None
+    for method, path in (("GET", ""), ("POST", ""), ("POST", "/picture")):
+        assert code(api.request(method, f"{API}/profile{path}")) == (401, "unauthorised")
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"birthday": "1899-12-31"},
+        {"birthday": "2999-01-01"},
+        {"birthday": "tomorrow"},
+        {"phone": "call me"},
+        {"phone": "+ () ()"},
+        {"phone": "1" * 26},
+        {"phone": "<b>12345</b>"},
+        {"user_id": "somebody"},
+    ],
+)
+def test_a_profile_takes_only_what_makes_sense(api: TestClient, wrong: dict[str, str]) -> None:
+    answer = api.post(f"{API}/profile", json=DETAILS | wrong, headers=ALICE)
+    assert code(answer) == (422, "invalid_request")
+    assert not any(value in answer.text for value in wrong.values())  # never sent back
+    assert api.get(f"{API}/profile", headers=ALICE).json() == EMPTY
+
+
+@pytest.mark.parametrize(
+    ("jpeg", "expected"),
+    [
+        (as_text(b"<svg onload=alert(1)>"), (422, "not_a_picture")),
+        (as_text(PNG), (422, "not_a_picture")),
+        (as_text(b"\xff\xd8\xff" + b"0" * 100_000 + b"\xff\xd9"), (413, "picture_too_large")),
+        ("not base64!", (422, "invalid_request")),
+    ],
+)
+def test_a_picture_is_a_small_jpeg(api: TestClient, jpeg: str, expected: tuple[int, str]) -> None:
+    answer = api.post(f"{API}/profile/picture", json={"jpeg": jpeg}, headers=ALICE)
+    assert code(answer) == expected

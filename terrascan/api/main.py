@@ -19,6 +19,7 @@ from terrascan.api import (
     health,
     jobs,
     layers,
+    profile,
     recovery,
     windows,
 )
@@ -94,7 +95,19 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     app.add_middleware(SecurityHeaders)
-    modules = (health, fires, areas, windows, jobs, events, layers, assets, recovery, explain)
+    modules = (
+        health,
+        fires,
+        areas,
+        windows,
+        jobs,
+        events,
+        layers,
+        assets,
+        recovery,
+        explain,
+        profile,
+    )
     for module in modules:
         app.include_router(module.router, prefix=PREFIX)
     return app
