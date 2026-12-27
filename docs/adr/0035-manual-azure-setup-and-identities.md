@@ -1,6 +1,6 @@
 # ADR 0035: Azure set up by hand, and identities instead of keys
 
-- Status: Proposed
+- Status: Proposed. The open question on map tiles is answered by [ADR 0038](0038-map-tiles-in-the-api.md).
 - Date: 2026-12-27
 - Spec: §2, §10.6, §15.4, §15.6, §15.7, §15.10
 - Replaces: the use of Terraform in [ADR 0007](0007-azure-container-apps.md). Its choice of Container Apps stays.

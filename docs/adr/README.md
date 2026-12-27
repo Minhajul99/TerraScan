@@ -16,13 +16,13 @@ Rules:
 | [0004](0004-train-across-canada.md) | Train on wildfires across Canada | Accepted |
 | [0005](0005-nl-fires-held-out-for-testing.md) | Hold out all NL fires for testing | Accepted |
 | [0006](0006-likely-affected-wording.md) | Report buildings as "likely affected", never "destroyed" | Accepted |
-| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted (Terraform superseded by 0035) |
+| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted (Terraform superseded by 0035, TiTiler by 0038) |
 | [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
 | [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
 | [0011](0011-severity-classes-and-label-rule.md) | Severity classes and label rule | Accepted |
 | [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
-| [0013](0013-security-baseline.md) | Security baseline | Accepted |
+| [0013](0013-security-baseline.md) | Security baseline | Accepted (changed by 0038) |
 | [0014](0014-postgis-3-6.md) | Move from PostGIS 3.4 to 3.6 | Accepted |
 | [0015](0015-smoke-mask.md) | Find missed smoke by blue reflectance, scene by scene | Accepted |
 | [0016](0016-fire-catalogue.md) | Build the fire catalogue from web services, with dates from two sources | Accepted |
@@ -32,7 +32,7 @@ Rules:
 | [0020](0020-evaluation-and-baselines.md) | Evaluation rules and baseline details | Proposed |
 | [0021](0021-model-training.md) | Train the U-Nets locally; export and the model gate | Proposed |
 | [0022](0022-schema-and-database-roles.md) | Database schema details, roles and the radar composite key | Proposed |
-| [0023](0023-local-pipeline.md) | How jobs, workers and caches behave | Proposed |
+| [0023](0023-local-pipeline.md) | How jobs, workers and caches behave | Proposed (changed by 0038) |
 | [0024](0024-exposure-and-recovery.md) | Buildings, roads and recovery in detail | Proposed |
 | [0025](0025-frontend-tools-and-basemap.md) | Frontend tools and basemap | Proposed |
 | [0026](0026-fire-list-and-outlines.md) | Fire list, outlines and drawing | Proposed |
@@ -47,3 +47,4 @@ Rules:
 | [0035](0035-manual-azure-setup-and-identities.md) | Azure set up by hand, and identities instead of keys | Proposed |
 | [0036](0036-profile-kept-at-microsoft.md) | The profile page, with names kept at Microsoft | Proposed (changed by 0037) |
 | [0037](0037-personal-details.md) | Personal details that a user may add | Proposed |
+| [0038](0038-map-tiles-in-the-api.md) | The API draws the map tiles | Proposed |

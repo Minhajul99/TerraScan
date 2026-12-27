@@ -1,6 +1,6 @@
 # ADR 0023: How jobs, workers and caches behave
 
-- Status: Proposed
+- Status: Proposed. The use of TiTiler is replaced by [ADR 0038](0038-map-tiles-in-the-api.md).
 - Date: 2026-12-24
 - Spec: §5 (composites), §7.5 (best available), §10.3 to §10.6 (queue, caches, merge, files), §12 (limits), §14 (observability)
 - Builds on: [ADR 0002](0002-postgres-queue-and-cache.md), [ADR 0009](0009-sse-for-job-status.md), [ADR 0022](0022-schema-and-database-roles.md)

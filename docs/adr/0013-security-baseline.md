@@ -1,6 +1,6 @@
 # ADR 0013: Security baseline
 
-- Status: Accepted
+- Status: Accepted. The use of TiTiler is replaced by [ADR 0038](0038-map-tiles-in-the-api.md).
 - Date: 2026-12-19
 - Spec: §15 (security), §12 (API and limits), §10.4 (caches)
 - Related: [ADR 0006](0006-likely-affected-wording.md) (wording), [ADR 0007](0007-azure-container-apps.md) (hosting), [ADR 0009](0009-sse-for-job-status.md) (SSE)
