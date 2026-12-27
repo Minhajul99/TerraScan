@@ -462,7 +462,7 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | GET | `/jobs/{id}/recovery` | Recovery time series, and the map of each summer |
 | GET | `/jobs/{id}/recovery/{year}/tiles/{z}/{x}/{y}` | Map tiles of one summer. The id is that of the recovery job. |
 | GET | `/jobs/{id}/layers` | Layer list with legends and tile URL templates: best available, forest only, severity, radar, source, and the photos before and after |
-| GET | `/jobs/{id}/layers/{layer}/tiles/{z}/{x}/{y}` | Map tiles. Ownership is checked, then the request is proxied to the internal TiTiler. |
+| GET | `/jobs/{id}/layers/{layer}/tiles/{z}/{x}/{y}` | Map tiles. Ownership is checked, then the API draws the tile (ADR 0038). |
 | POST | `/jobs/{id}/explain` | Grad-CAM for `{tile_id, class_id}`, as a PNG data URL with its corners |
 
 **Changes from the proposal:**
@@ -533,9 +533,9 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - Errors never include stack traces, SQL or paths.
 - Static Web App headers: CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`. They are in `frontend/staticwebapp.config.json`.
 
-### 15.4 TiTiler and storage
+### 15.4 Map tiles and storage
 
-- TiTiler is **internal only**. The API maps `(job_id, layer)` to a fixed blob path after the ownership check. A user-supplied URL or path never reaches TiTiler, rasterio or GDAL.
+- The API draws the map tiles (ADR 0038). It maps `(job_id, layer)` to a fixed path of our storage after the ownership check, and opens the file only as a GeoTIFF. A user-supplied URL or path never reaches rasterio or GDAL.
 - Managed identity for Blob. No account keys. All containers are private. Our token is only sent to an address of Azure Blob Storage (ADR 0035).
 - Direct downloads, if ever needed: a user-delegation SAS, read-only, one blob, ≤ 15 min.
 - Model files are verified against the `model_versions.sha256` before loading. Use `torch.load(weights_only=True)`. Pickle or joblib files are loaded only from our own Blob after the hash check.
@@ -576,7 +576,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 ### 15.9 Not exposed
 
-- MLflow, TiTiler, the database and the explain service have no public ingress. TiTiler and the explain service have no sign-in, so only the API may reach them.
+- MLflow, the database and the explain service have no public ingress. The explain service has no sign-in, so only the API may reach it.
 - OpenAPI `/docs` is public only in local env.
 
 ### 15.10 Acceptance
@@ -584,7 +584,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - IDOR suite passes.
 - The startup guard works.
 - CI security scans are green.
-- The checks in `docs/cloud.md` show no public Blob, DB or TiTiler.
+- The checks in `docs/cloud.md` show no public Blob, DB or explain service.
 - A ZAP baseline scan has no high findings.
 - The wording test passes.
 
