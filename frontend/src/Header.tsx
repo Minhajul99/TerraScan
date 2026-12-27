@@ -39,7 +39,10 @@ export function Header({ step }: { step: StepNumber | null }) {
           help.current?.showModal();
         }}
       >
-        How it works
+        <span className="mark" aria-hidden="true">
+          ?
+        </span>
+        <span className="help-name">How it works</span>
       </button>
       <Account />
       <HowItWorks ref={help} />
