@@ -118,14 +118,28 @@ a {
   font-weight: 700;
 }
 
-.header .help {
+.header .help,
+.header .account button {
   min-height: 2.25rem;
   padding-block: 0;
   border-color: var(--paper);
   white-space: nowrap;
 }
 
-.header .help:hover {
+/* Without the steps between them. */
+.tagline + .help {
+  margin-left: auto;
+}
+
+.header .account button {
+  border-color: var(--lichen);
+  color: var(--ink);
+  background: var(--lichen);
+}
+
+.header .help:hover,
+.header .account button:hover {
+  border-color: var(--paper);
   color: var(--ink);
   background: var(--paper);
 }
@@ -521,6 +535,59 @@ fieldset.group legend + * {
 
 .action button.main {
   margin: 0;
+}
+
+/* --- Without an account --- */
+
+.options {
+  margin: 0 0 1rem;
+  padding: 0;
+  border-bottom: 1px solid rgb(43 18 48 / 30%);
+  list-style: none;
+}
+
+.options li {
+  border-top: 1px solid rgb(43 18 48 / 30%);
+}
+
+.options summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  font-size: 1.0625rem;
+  list-style: none;
+}
+
+.options summary::-webkit-details-marker {
+  display: none;
+}
+
+.options summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.options svg {
+  flex: none;
+  width: 1.375rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.options svg rect {
+  fill: var(--ink);
+}
+
+.panel .options p {
+  margin: 0 0 0.75rem 2.125rem;
+}
+
+.join {
+  display: grid;
+  gap: 0.5rem;
 }
 
 /* --- Drawing an area --- */
@@ -1477,7 +1544,7 @@ table {
   }
 }
 
-@media (max-width: 52rem) {
+@media (max-width: 62rem) {
   .header {
     gap: 0.5rem;
     padding: 0 0.75rem 0 1.25rem;
@@ -1497,9 +1564,21 @@ table {
   .steps [aria-current] {
     padding-right: 0.75rem;
   }
+}
 
+@media (max-width: 52rem) {
   .how-it-works dl div {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 40rem) {
+  .steps {
+    display: none; /* the panel has the title of the step */
+  }
+
+  .header .help {
+    margin-left: auto;
   }
 }
 
@@ -1508,16 +1587,18 @@ table {
     --top: 3.25rem;
   }
 
+  .header {
+    padding-inline: 0.75rem;
+  }
+
   .header h1 {
     font-size: 1.25rem;
   }
 
-  .steps {
-    display: none; /* the panel has the title of the step */
-  }
-
-  .header .help {
-    margin-left: auto;
+  .header .help,
+  .header .account button {
+    padding-inline: 0.5rem;
+    font-size: 0.9375rem;
   }
 }
 
