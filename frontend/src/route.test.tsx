@@ -23,6 +23,7 @@ test("the address keeps the job, and the browser its title", () => {
 test.each([
   [`#job=${ID}`, { page: "job", id: ID, title: UNNAMED }],
   ["#credits", { page: "credits" }],
+  ["#profile", { page: "profile" }],
   ["#job=../../fires", { page: "home" }],
   [`#job=${ID}/assets`, { page: "home" }],
   ["#", { page: "home" }],

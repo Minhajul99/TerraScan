@@ -11,6 +11,7 @@ import { FirePicker } from "./fires/FirePicker";
 import { JobPage } from "./job/JobPage";
 import { type Bounds, MapView } from "./map/MapView";
 import { Credits } from "./pages/Credits";
+import { Profile } from "./pages/Profile";
 import { goHome, goToJob, UNNAMED, useRoute } from "./route";
 import { Sheet } from "./Sheet";
 import { fireName } from "./words";
@@ -54,6 +55,7 @@ export function App() {
   // Kept here, so that the browser's Back button returns to the same fire and days.
   const [step, setStep] = useState<Step>({ name: "pick", returned: false });
   if (route.page === "credits") return <Credits />;
+  if (route.page === "profile") return <Profile />;
   if (route.page === "job") {
     return (
       <JobPage

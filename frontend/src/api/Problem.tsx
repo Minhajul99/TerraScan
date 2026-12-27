@@ -9,6 +9,7 @@ const TEMPORARY = new Set([
   "too_slow",
   "not_ready",
   "sign_in_unavailable",
+  "no_profile", // a new account can need a moment at Microsoft
   "no_model",
   "no_explain",
   "too_many_running",

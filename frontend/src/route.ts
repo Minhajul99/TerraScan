@@ -1,11 +1,18 @@
 import { useSyncExternalStore } from "react";
 
 /** What the address shows. A job id is not a secret: the API gives a job only to its owner. */
-export type Route = { page: "home" } | { page: "credits" } | { page: "job"; id: string; title: string };
+export type Route =
+  | { page: "home" }
+  | { page: "credits" }
+  | { page: "profile" }
+  | { page: "job"; id: string; title: string };
 
 const JOB = /^#job=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const HOME: Route = { page: "home" };
-const CREDITS: Route = { page: "credits" };
+const PAGES: Record<string, Route> = {
+  "#credits": { page: "credits" },
+  "#profile": { page: "profile" },
+};
 export const UNNAMED = "Your burn map";
 
 let known: { hash: string; state: unknown; route: Route } | undefined;
@@ -18,9 +25,7 @@ function read(): Route {
     const title = (state as { title?: unknown } | null)?.title;
     const route: Route = id
       ? { page: "job", id, title: typeof title === "string" ? title : UNNAMED }
-      : hash === "#credits"
-        ? CREDITS
-        : HOME;
+      : (PAGES[hash] ?? HOME);
     known = { hash, state, route };
   }
   return known.route;
