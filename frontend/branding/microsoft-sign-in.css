@@ -1,0 +1,110 @@
+/* The colours of TerraScan for the sign-in and sign-up pages of Microsoft (ADR 0036).
+   Upload it in Entra: Company branding > Default sign-in > Edit > Layout > Custom CSS.
+   Colours are the same as in src/styles.css. Microsoft names the classes. */
+
+body,
+.ext-middle,
+.ext-background-image {
+  color: #2b1230;
+  background-color: #d9dc6a;
+}
+
+.ext-sign-in-box {
+  color: #2b1230;
+  background-color: #d9dc6a;
+  border: 2px solid #2b1230;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.ext-title,
+.ext-subtitle,
+.ext-boilerplate-text {
+  color: #2b1230;
+}
+
+.ext-title {
+  font-weight: 800;
+}
+
+a,
+a:link,
+.ext-link {
+  color: #a80f58;
+}
+
+a:hover,
+a:focus,
+a:focus:hover,
+a:active {
+  color: #2b1230;
+}
+
+.ext-input.ext-text-box,
+.ext-input.ext-text-box:hover {
+  color: #2b1230;
+  background-color: #fff;
+  border: 2px solid #2b1230;
+  border-radius: 8px;
+}
+
+.ext-input.ext-text-box:focus,
+.ext-input.ext-text-box:focus:hover {
+  border-color: #a80f58;
+}
+
+.ext-input.ext-text-box.ext-has-error,
+.ext-error {
+  color: #8c0b2b;
+  border-color: #8c0b2b;
+  font-weight: 700;
+}
+
+.ext-button.ext-primary {
+  color: #fff;
+  background-color: #a80f58;
+  border: 2px solid #a80f58;
+  border-radius: 8px;
+}
+
+.ext-button.ext-primary:hover,
+.ext-button.ext-primary:focus,
+.ext-button.ext-primary:focus:hover,
+.ext-button.ext-primary:active {
+  color: #fff;
+  background-color: #2b1230;
+  border-color: #2b1230;
+}
+
+.ext-button.ext-secondary {
+  color: #2b1230;
+  background-color: transparent;
+  border: 2px solid #2b1230;
+  border-radius: 8px;
+}
+
+.ext-button.ext-secondary:hover,
+.ext-button.ext-secondary:focus,
+.ext-button.ext-secondary:focus:hover,
+.ext-button.ext-secondary:active {
+  color: #fff;
+  background-color: #2b1230;
+}
+
+.ext-promoted-fed-cred-box {
+  color: #2b1230;
+  background-color: #fff;
+  border: 2px solid #2b1230;
+  border-radius: 8px;
+}
+
+.ext-header,
+.ext-footer {
+  background-color: #2b1230;
+}
+
+.ext-footer-links,
+.ext-footer-item,
+.ext-debug-item {
+  color: #fff;
+}
