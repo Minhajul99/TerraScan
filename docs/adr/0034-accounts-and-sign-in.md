@@ -4,6 +4,7 @@
 - Date: 2026-12-26
 - Spec: §3, §12, §15.2, §15.3
 - Builds on: [ADR 0013](0013-security-baseline.md), [ADR 0027](0027-results-in-the-web-app.md)
+- Changed by: [ADR 0037](0037-personal-details.md): our database can also have details that a user added
 
 ## Context
 

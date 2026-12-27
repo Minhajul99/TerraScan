@@ -45,3 +45,5 @@ Rules:
 | [0033](0033-recovery-on-the-map.md) | Recovery on the map | Proposed |
 | [0034](0034-accounts-and-sign-in.md) | Accounts and sign-in | Proposed |
 | [0035](0035-manual-azure-setup-and-identities.md) | Azure set up by hand, and identities instead of keys | Proposed |
+| [0036](0036-profile-kept-at-microsoft.md) | The profile page, with names kept at Microsoft | Proposed (changed by 0037) |
+| [0037](0037-personal-details.md) | Personal details that a user may add | Proposed |
