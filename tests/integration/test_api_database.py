@@ -4,17 +4,18 @@ import os
 import secrets
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
-from sqlalchemy import URL, Engine, text
+from sqlalchemy import URL, Connection, Engine, text
 
 from terrascan.api.main import create_app
 from terrascan.api.settings import ApiSettings
-from terrascan.db.engine import create_db_engine
-from terrascan.db.logins import create_login
+from terrascan.db.engine import create_db_engine, is_admin
+from terrascan.db.logins import create_identity_login, create_login
 
 pytestmark = [
     pytest.mark.integration,
@@ -102,3 +103,69 @@ def test_admin_and_group_roles_are_refused(migrated: Engine) -> None:
             create_login(migrated, migrated.url.set(username=name), API)
     with pytest.raises(ValueError, match="password"):
         create_login(migrated, migrated.url.set(username="someone", password=""), API)
+
+
+# In Azure (ADR 0035)
+
+# What Azure has in its "postgres" database. It makes a login for an identity.
+CREATE_PRINCIPAL = """
+CREATE FUNCTION pgaadauth_create_principal(name text, is_admin boolean, is_mfa boolean)
+RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    IF is_admin THEN RAISE EXCEPTION 'an app must not be an admin'; END IF;
+    EXECUTE format('CREATE ROLE %I LOGIN', name);
+    RETURN 'Created role for ' || name;
+END $$
+"""
+
+
+def driver_of(connection: Connection) -> psycopg.Connection[Any]:
+    driver = connection.connection.driver_connection
+    assert isinstance(driver, psycopg.Connection)
+    return driver
+
+
+def test_an_identity_gets_a_login_with_one_role(migrated: Engine) -> None:
+    name = f"id-test-{uuid.uuid4().hex}"
+    with migrated.connect() as connection:  # never committed
+        connection.execute(text(CREATE_PRINCIPAL))
+        for _ in range(2):  # running it again changes nothing
+            create_identity_login(driver_of(connection), name, API)
+        found = connection.execute(
+            text(
+                "SELECT rolcanlogin, rolsuper OR rolcreaterole, "
+                "pg_has_role(rolname, 'terrascan_api', 'MEMBER'), "
+                "pg_has_role(rolname, 'terrascan_worker', 'MEMBER') "
+                "FROM pg_roles WHERE rolname = :name"
+            ),
+            {"name": name},
+        ).one()
+        connection.rollback()
+    assert found == (True, False, True, False)
+
+
+def test_an_admin_identity_is_refused(migrated: Engine) -> None:
+    name = f"id-test-{uuid.uuid4().hex}"
+    with migrated.connect() as connection:
+        driver = driver_of(connection)
+        driver.execute(sql.SQL("CREATE ROLE {} LOGIN CREATEROLE").format(sql.Identifier(name)))
+        with pytest.raises(ValueError, match="admin"):
+            create_identity_login(driver, name, API)
+        connection.rollback()
+
+
+def test_an_admin_of_azure_counts_as_an_admin(migrated: Engine) -> None:
+    """There, the admin is not a superuser."""
+    name = sql.Identifier(f"id-test-{uuid.uuid4().hex}")
+    with migrated.connect() as connection:
+        assert is_admin(connection)
+        driver = driver_of(connection)
+        driver.execute(sql.SQL("CREATE ROLE {}").format(name))
+        driver.execute(sql.SQL("SET LOCAL ROLE {}").format(name))
+        assert not is_admin(connection)
+        driver.execute("RESET ROLE")
+        driver.execute("CREATE ROLE azure_pg_admin")
+        driver.execute(sql.SQL("GRANT azure_pg_admin TO {}").format(name))
+        driver.execute(sql.SQL("SET LOCAL ROLE {}").format(name))
+        assert is_admin(connection)
+        connection.rollback()
