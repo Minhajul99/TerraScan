@@ -2,9 +2,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
 import { staticWebApp, staticWebAppFile } from "./headers.ts";
+import { signInSettings } from "./src/auth/settings.ts";
 
 export default defineConfig(({ mode }) => {
-  const settings = staticWebApp(loadEnv(mode, import.meta.dirname).VITE_API_URL);
+  const env = loadEnv(mode, import.meta.dirname);
+  const settings = staticWebApp(env.VITE_API_URL, signInSettings(env)?.authority);
   return {
     plugins: [react(), staticWebAppFile(settings)],
     // The API allows this address in local (terrascan/api/settings.py), so never another port.

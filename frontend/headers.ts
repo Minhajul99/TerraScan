@@ -10,13 +10,18 @@ export interface StaticWebApp {
 }
 
 /**
- * The settings of Azure Static Web Apps (spec §15.3), with the address of the API in the content
- * security policy. An API on the same server is 'self' already.
+ * The settings of Azure Static Web Apps (spec §15.3), with the addresses of the API and the
+ * sign-in in the content security policy. An API on the same server is 'self' already.
  */
-export function staticWebApp(apiUrl: string | undefined): StaticWebApp {
-  const origin = apiUrl && !apiUrl.startsWith("/") ? new URL(apiUrl).origin : "";
+export function staticWebApp(apiUrl?: string, signInUrl?: string): StaticWebApp {
+  const api = apiUrl && !apiUrl.startsWith("/") ? new URL(apiUrl).origin : "";
+  const signIn = signInUrl ? new URL(signInUrl).origin : "";
   const template = readFileSync(new URL(FILE, import.meta.url), "utf8");
-  return JSON.parse(template.replaceAll(" API_ORIGIN", origin && ` ${origin}`)) as StaticWebApp;
+  return JSON.parse(
+    template
+      .replaceAll(" API_ORIGIN", api && ` ${api}`)
+      .replaceAll(" SIGN_IN_ORIGIN", signIn && ` ${signIn}`),
+  ) as StaticWebApp;
 }
 
 /** Puts the settings next to index.html in the build. */

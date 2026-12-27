@@ -6,8 +6,8 @@ const MAPS = [
   "https://elevation-tiles-prod.s3.amazonaws.com",
 ];
 
-function policy(apiUrl?: string): Map<string, string[]> {
-  const text = staticWebApp(apiUrl).globalHeaders["Content-Security-Policy"] ?? "";
+function policy(apiUrl?: string, signInUrl?: string): Map<string, string[]> {
+  const text = staticWebApp(apiUrl, signInUrl).globalHeaders["Content-Security-Policy"] ?? "";
   return new Map(
     text.split("; ").map((rule) => {
       const [name = "", ...sources] = rule.split(" ");
@@ -29,6 +29,15 @@ test("lets the page reach the API and the background maps, and nothing else", ()
 test.each([undefined, "/api/v1"])("needs no address for an API on the same server (%s)", (url) => {
   expect(policy(url).get("connect-src")).toEqual(["'self'", "data:", ...MAPS]);
   expect(JSON.stringify(staticWebApp(url))).not.toContain("API_ORIGIN");
+});
+
+test("lets the page renew its token at the sign-in address, and only that", () => {
+  const rules = policy("/api/v1", "https://terrascan.ciamlogin.com/1111");
+  const hosts = ["'self'", "data:", ...MAPS];
+  expect(rules.get("connect-src")).toEqual([...hosts, "https://terrascan.ciamlogin.com"]);
+  expect(rules.get("img-src")).toEqual(hosts);
+  expect(rules.get("script-src")).toEqual(["'self'"]);
+  expect(JSON.stringify(staticWebApp("/api/v1"))).not.toContain("SIGN_IN_ORIGIN");
 });
 
 test("sends the headers of the spec (§15.3)", () => {
