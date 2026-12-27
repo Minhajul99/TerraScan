@@ -31,7 +31,7 @@ Early planning. No application code yet.
 | Frontend | React, TypeScript, MapLibre GL, Recharts |
 | Backend | FastAPI (Python) |
 | Database | PostgreSQL + PostGIS (also job queue and tile cache) |
-| Geospatial | GDAL, Rasterio, STAC API, TiTiler, COG |
+| Geospatial | GDAL, Rasterio, STAC API, COG |
 | ML | PyTorch, Segmentation Models PyTorch, scikit-learn, ONNX Runtime |
 | MLOps | DVC, MLflow |
 | Cloud | Azure Container Apps, Static Web Apps, Database for PostgreSQL, Blob Storage, Entra External ID |

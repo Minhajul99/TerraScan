@@ -85,7 +85,7 @@ python -m terrascan.ml.register        # copy the models to data/blob and make t
 python -m terrascan.exposure.assets 2026-12-23   # NL buildings and roads, date of a Geofabrik extract
 python -m terrascan.api                # the API on http://127.0.0.1:8000/api/v1/docs
 python -m terrascan.worker             # processes jobs, stop with Ctrl+C
-docker compose --profile app up -d --build   # or: all services in containers, with TiTiler and explain
+docker compose --profile app up -d --build   # or: all services in containers, with explain
 python -m terrascan.explain            # Grad-CAM on port 8001, needs requirements-ml.txt. Never public
 python -m terrascan.labels.catalogue   # load the fires table from web services
 python -m terrascan.labels.selection   # choose the dataset fires (about 20 min, resumes if stopped)
@@ -150,7 +150,7 @@ New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 002
 - **SQL:** bound parameters only. Never f-strings, `%` or `.format`.
 - **No secrets** in code, tests, fixtures, logs, notebooks or commits. If you see one, stop and tell the user.
 - **Never log** tokens, `Authorization` headers or SAS URLs. Never put tokens in URLs (including SSE).
-- **TiTiler, DB, MLflow and the explain worker are never public.** Never pass a user-supplied URL or path to TiTiler, rasterio or GDAL.
+- **DB, MLflow and the explain worker are never public.** Never pass a user-supplied URL or path to rasterio or GDAL.
 - **Cloud auth:** managed identity for Blob and PostgreSQL. CI uses GitHub OIDC. No account keys or client secrets.
 - **Untrusted files:** use `torch.load(..., weights_only=True)`. Load pickle or joblib only from our own Blob after the sha256 check.
 - **`AUTH_DISABLED`** only when `ENV=local`. The app must refuse to start otherwise.
