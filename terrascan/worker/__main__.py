@@ -21,6 +21,7 @@ def main() -> None:
         settings.location,
         slots=settings.slots,
         tile_timeout_s=settings.tile_timeout_s,
+        wake=settings.wake_queue(),
     )
 
     def stop(_signal: int, _frame: FrameType | None) -> None:

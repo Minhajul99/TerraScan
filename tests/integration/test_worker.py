@@ -23,6 +23,7 @@ from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window
 from terrascan.recovery.map import RecoveryMapSpec
 from terrascan.recovery.tile import RecoveryOutput, RecoverySpec, Sums
+from terrascan.wake import WakeError
 from terrascan.worker import loop, queue
 from terrascan.worker.loop import Worker, refuse_admin
 from terrascan.worker.merge import MergeOutput, MergeSpec
@@ -325,6 +326,71 @@ def test_the_worker_finishes_jobs(live: Any) -> None:
         lambda: "queued" not in job_status(live) and "merging" not in job_status(live),
     )
     assert dict(rows(live.admin, "SELECT id, status FROM jobs"))[cached] == "succeeded"
+
+
+class Notes:
+    """Instead of the queue in Azure."""
+
+    def __init__(self, broken: bool = False) -> None:
+        self.left = ["first"]
+        self.broken = broken
+
+    def notes(self) -> list[str]:
+        if self.broken:
+            raise WakeError("HTTP 503")
+        return list(self.left)
+
+    def drop(self, notes: list[str]) -> None:
+        self.left = [n for n in self.left if n not in notes]
+
+
+def test_the_worker_may_sleep_only_when_all_jobs_are_over(live: Any) -> None:
+    """The notes in the queue keep it awake."""
+    add_job(live.admin)
+    wake: Any = Notes()
+    seen = []
+
+    def tile(_: TileSpec, __: str) -> TileOutput:
+        seen.append(list(wake.left))
+        time.sleep(0.2)
+        return output()
+
+    worker = Worker(
+        live.worker, "unused", run_tile=tile, run_merge=merged, wake=wake, reap_every_s=0.1
+    )
+    run_until(live, worker, lambda: wake.left == [])
+    assert wake.left == []
+    assert job_status(live) == ["succeeded"]
+    assert seen == [["first"]] * len(TILES)
+
+
+def test_a_note_that_comes_later_stays(live: Any) -> None:
+    """It can belong to a job that was stored after the worker looked."""
+
+    class Late(Notes):
+        def notes(self) -> list[str]:
+            found = super().notes()
+            self.left.append("second")
+            return found
+
+    wake: Any = Late()
+    Worker(live.worker, "unused", wake=wake)._rest()
+    assert wake.left == ["second"]
+
+
+def test_a_problem_with_the_queue_does_not_stop_the_work(live: Any) -> None:
+    add_job(live.admin)
+    wake: Any = Notes(broken=True)
+    worker = Worker(
+        live.worker,
+        "unused",
+        run_tile=lambda *_: output(),
+        run_merge=merged,
+        wake=wake,
+        reap_every_s=0.1,
+    )
+    run_until(live, worker, lambda: job_status(live) == ["succeeded"])
+    assert job_status(live) == ["succeeded"]
 
 
 def test_stopping_gives_tasks_back_at_once(live: Any) -> None:

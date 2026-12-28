@@ -26,6 +26,7 @@ from terrascan.pipeline.isolate import run_isolated, run_many
 from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps
 from terrascan.recovery.series import add_up, newest_image
 from terrascan.telemetry import continue_trace, meter, tracer
+from terrascan.wake import WakeError, WakeQueue
 from terrascan.worker import queue
 from terrascan.worker.group import Output, Spec, TileFailure, process_group
 from terrascan.worker.merge import MergeOutput, MergeSpec, merge_rasters
@@ -78,6 +79,7 @@ class Worker:
     tile_timeout_s: float = 240.0
     lease_s: float = queue.LEASE_S
     reap_every_s: float = REAP_EVERY_S
+    wake: WakeQueue | None = None  # only in Azure
     # Tests replace these. Otherwise the work happens in processes that can be killed.
     run_tile: Callable[[Spec, str], Output] | None = None
     run_merge: Callable[[MergeSpec], MergeOutput] | None = None
@@ -321,6 +323,25 @@ class Worker:
         if freed:
             logger.warning("took back %d tasks of workers that stopped", freed)
 
+    def _rest(self) -> None:
+        """Take the notes away when all jobs are over. Then Azure stops this worker.
+
+        The notes are read before the jobs. A job is stored before its note, so each of these
+        notes belongs to a job that the query sees.
+        """
+        if self.wake is None:
+            return
+        try:
+            notes = self.wake.notes()
+            if not notes:
+                return
+            with self.engine.begin() as db:
+                busy = queue.unfinished(db)
+            if not busy:
+                self.wake.drop(notes)
+        except WakeError as error:
+            logger.warning("the wake-up queue does not answer: %s", error)
+
     def run(self) -> None:
         """Work until stop is set. Then give the open tasks back at once."""
         logger.info("worker %s started with %d slots", self.name, self.slots)
@@ -331,6 +352,7 @@ class Worker:
                 try:
                     if time.monotonic() >= next_reap:
                         self._reap()
+                        self._rest()
                         next_reap = time.monotonic() + self.reap_every_s
                     if time.monotonic() >= next_look:
                         self._look_for_stops(list(set(running.values())))

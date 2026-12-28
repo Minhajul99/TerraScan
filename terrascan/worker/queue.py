@@ -385,6 +385,15 @@ def cancelled(db: Connection, jobs: Sequence[uuid.UUID]) -> set[uuid.UUID]:
     return set(db.scalars(query, {"jobs": list(jobs)}))
 
 
+def unfinished(db: Connection) -> bool:
+    """Is there a job that still needs a worker, now or after a wait?"""
+    query = text(
+        "SELECT EXISTS (SELECT 1 FROM jobs "
+        "WHERE status IN ('queued', 'running', 'merging', 'exposure'))"
+    )
+    return bool(db.scalars(query).one())
+
+
 def queue_length(db: Connection) -> int:
     query = text("SELECT count(*) FROM job_tiles WHERE status IN ('pending', 'retry')")
     return int(db.scalars(query).one())
