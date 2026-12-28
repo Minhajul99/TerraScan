@@ -40,6 +40,7 @@ The roles are given on the container `terrascan` and on the queue `wake`, not on
 | Secure transfer | Enabled | Settings > Configuration |
 | Minimum TLS version | 1.2 | Settings > Configuration |
 | Default to Microsoft Entra authorization | Enabled | Settings > Configuration |
+| Soft delete for files and containers | 7 days, as the page "Credits and privacy" says | Data management > Data protection |
 | Container `terrascan` | Private | Data storage > Containers |
 | Public network access | All networks ([ADR 0039](adr/0039-public-addresses-with-firewall.md)). So keys and anonymous access must stay off. | Security + networking > Networking |
 
@@ -131,6 +132,16 @@ The deployment token can replace the website. It is a secret. The workflow asks 
 **To go back:** Actions > Deploy > Run workflow, with the 40 characters of an older commit of `main`.
 
 **When a commit changes the database:** the deployment stops. Set `TERRASCAN_DATABASE_URL` to the database in Azure, run `alembic upgrade head`, and start the workflow by hand with the box for the database ticked.
+
+## Deleted accounts
+
+Look for them at least every 30 days ([ADR 0043](adr/0043-deleting-an-account.md)). The app has already deleted everything else.
+
+1. Open the Microsoft Entra admin center, in the directory for sign-in.
+2. Go to Users, and search for `Deleted account`.
+3. Select these users, choose Delete, and confirm. Microsoft removes them for good after another 30 days.
+
+**Check:** the log of the worker has no `could not remove the files`.
 
 ## Cost
 
