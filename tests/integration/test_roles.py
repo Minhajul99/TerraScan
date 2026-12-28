@@ -24,7 +24,14 @@ MIGRATE, API, WORKER = "terrascan_migrate", "terrascan_api", "terrascan_worker"
 READ = {"SELECT"}
 ADD = {"SELECT", "INSERT", "UPDATE"}
 ALL = ADD | {"DELETE"}
-API_WRITES = {"users", "user_details", "areas", "jobs", "job_tiles"}
+API_RIGHTS = {
+    "users": ALL,  # deleting a user deletes everything that belongs to them (ADR 0043)
+    "user_details": ADD,
+    "areas": ADD,
+    "jobs": ADD,
+    "job_tiles": ADD,
+    "removed_jobs": {"SELECT", "INSERT"},
+}
 # UPDATE on jobs is for some columns only, so it is not in this table.
 WORKER_RIGHTS = {
     "users": set[str](),
@@ -33,6 +40,7 @@ WORKER_RIGHTS = {
     "fires": READ,
     "jobs": READ,
     "job_tiles": {"SELECT", "UPDATE"},
+    "removed_jobs": {"SELECT", "UPDATE", "DELETE"},
     "composites": ADD,
     "tile_results": ADD,
     "results": ALL,
@@ -92,8 +100,7 @@ def add_task(db: Connection) -> None:
 
 
 def test_api_rights_match_the_adr(db: Connection) -> None:
-    expected = {t: ADD if t in API_WRITES else READ for t in Base.metadata.tables}
-    assert rights(db, API) == expected
+    assert rights(db, API) == {t: API_RIGHTS.get(t, READ) for t in Base.metadata.tables}
 
 
 def test_worker_rights_match_the_adr(db: Connection) -> None:

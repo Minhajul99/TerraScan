@@ -129,7 +129,7 @@ def live(_live: Live) -> Live:
         db.execute(
             text(
                 "TRUNCATE users, model_versions, composites, tile_results, fires, "
-                "assets_buildings, assets_roads CASCADE"
+                "assets_buildings, assets_roads, removed_jobs CASCADE"
             )
         )
         db.execute(

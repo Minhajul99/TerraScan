@@ -283,6 +283,20 @@ class JobTile(Base):
     stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
+class RemovedJob(Base):
+    """A job of a deleted account, until the worker has removed its files (ADR 0043).
+
+    It says nothing about the user. The row stays for a day, because the job still counts
+    towards the limit of all users together.
+    """
+
+    __tablename__ = "removed_jobs"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)  # the job itself is gone
+    created_at: Mapped[datetime]  # of the job
+    files_removed: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
 class Composite(Base):
     """Cached composite of one tile, sensor and window (spec §10.4).
 
