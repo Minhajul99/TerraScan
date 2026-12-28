@@ -1,0 +1,261 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "about",
+      "content": {
+        "json": "## TerraScan\nMade from `config/dashboard.json`. Change it there, not here (docs/cloud.md)."
+      }
+    },
+    {
+      "type": 9,
+      "name": "time",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "6f0c4f4e-7f0b-4f43-9f43-0d9f0a3c0001",
+            "version": "KqlParameterItem/1.0",
+            "name": "time",
+            "label": "Time",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ]
+            }
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      }
+    },
+    {
+      "type": 3,
+      "name": "jobs",
+      "customWidth": "50",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let logs = ContainerAppConsoleLogs_CL\n| where Log_s startswith '{'\n| extend line = parse_json(Log_s)\n| project TimeGenerated, app = ContainerAppName_s, copy = ContainerGroupName_s, level = tostring(line.level), text = tostring(line.message), job = tostring(line.job_id);\nlogs\n| extend event = case(text startswith 'job created' or text startswith 'recovery job created', 'started', text startswith 'job merged:' or text startswith 'recovery stored', 'finished', text startswith 'job failed' or text startswith 'job stopped, because', 'failed', '')\n| where event != ''\n| summarize jobs = count() by day = bin(TimeGenerated, 1d), event",
+        "size": 1,
+        "title": "Jobs per day",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "barchart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "job-time",
+      "customWidth": "50",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let logs = ContainerAppConsoleLogs_CL\n| where Log_s startswith '{'\n| extend line = parse_json(Log_s)\n| project TimeGenerated, app = ContainerAppName_s, copy = ContainerGroupName_s, level = tostring(line.level), text = tostring(line.message), job = tostring(line.job_id);\nlogs\n| where job != ''\n| summarize start = minif(TimeGenerated, text startswith 'job created'), end = maxif(TimeGenerated, text startswith 'job merged:') by job\n| where isnotnull(start) and isnotnull(end)\n| extend seconds = datetime_diff('second', end, start)\n| summarize jobs = count(), half_are_faster_than = percentile(seconds, 50), nine_of_ten_are_faster_than = percentile(seconds, 90) by day = bin(start, 1d)\n| order by day desc",
+        "size": 1,
+        "title": "Time from start to map, in seconds",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "tiles",
+      "customWidth": "50",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let logs = ContainerAppConsoleLogs_CL\n| where Log_s startswith '{'\n| extend line = parse_json(Log_s)\n| project TimeGenerated, app = ContainerAppName_s, copy = ContainerGroupName_s, level = tostring(line.level), text = tostring(line.message), job = tostring(line.job_id);\nlogs\n| where text startswith 'tile '\n| parse text with 'tile ' tile ' done in ' seconds:real ' s, ' cached:long ' composites from cache'\n| summarize done = countif(isnotnull(seconds)), failed_attempts = countif(text has 'failed, now'), half_are_faster_than_s = round(percentile(seconds, 50), 1), nine_of_ten_are_faster_than_s = round(percentile(seconds, 90), 1), composites_from_cache = sum(cached) by day = bin(TimeGenerated, 1d)\n| order by day desc",
+        "size": 1,
+        "title": "Tiles",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "free-limit",
+      "customWidth": "50",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let logs = ContainerAppConsoleLogs_CL\n| where Log_s startswith '{'\n| extend line = parse_json(Log_s)\n| project TimeGenerated, app = ContainerAppName_s, copy = ContainerGroupName_s, level = tostring(line.level), text = tostring(line.message), job = tostring(line.job_id);\nlogs\n| where app == 'terrascan-worker' and text startswith 'worker '\n| summarize start = minif(TimeGenerated, text has ' started with '), end = maxif(TimeGenerated, text endswith ' stopped') by copy\n| where isnotnull(start)\n| extend end = coalesce(end, now())\n| summarize hours_awake = round(sum(datetime_diff('second', end, start)) / 3600.0, 2) by month = startofmonth(start)\n| extend cpu_seconds = hours_awake * 3600 * 2\n| extend percent_of_free_limit = round(100.0 * cpu_seconds / 180000, 1)\n| order by month desc",
+        "size": 1,
+        "title": "CPU of the worker compared with the free limit of the month",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "problems",
+      "customWidth": "100",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let logs = ContainerAppConsoleLogs_CL\n| where Log_s startswith '{'\n| extend line = parse_json(Log_s)\n| project TimeGenerated, app = ContainerAppName_s, copy = ContainerGroupName_s, level = tostring(line.level), text = tostring(line.message), job = tostring(line.job_id);\nlogs\n| where level in ('WARNING', 'ERROR', 'CRITICAL')\n| project TimeGenerated, app, level, text, job\n| order by TimeGenerated desc\n| take 100",
+        "size": 1,
+        "title": "Warnings and errors",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 10,
+      "name": "copies",
+      "customWidth": "50",
+      "content": {
+        "version": "MetricsItem/2.0",
+        "size": 1,
+        "title": "Running copies",
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceIds": [
+          "RESOURCE_GROUP/providers/Microsoft.App/containerApps/terrascan-api",
+          "RESOURCE_GROUP/providers/Microsoft.App/containerApps/terrascan-worker",
+          "RESOURCE_GROUP/providers/Microsoft.App/containerApps/terrascan-explain"
+        ],
+        "timeContextFromParameter": "time",
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps-Basic-Replicas",
+            "aggregation": "4",
+            "columnName": ""
+          }
+        ],
+        "gridSettings": {
+          "rowLimit": 100
+        }
+      }
+    },
+    {
+      "type": 10,
+      "name": "requests",
+      "customWidth": "50",
+      "content": {
+        "version": "MetricsItem/2.0",
+        "size": 1,
+        "title": "Requests to the API",
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceIds": [
+          "RESOURCE_GROUP/providers/Microsoft.App/containerApps/terrascan-api"
+        ],
+        "timeContextFromParameter": "time",
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps-Basic-Requests",
+            "aggregation": "1",
+            "columnName": ""
+          }
+        ],
+        "gridSettings": {
+          "rowLimit": 100
+        }
+      }
+    },
+    {
+      "type": 10,
+      "name": "db-load",
+      "customWidth": "50",
+      "content": {
+        "version": "MetricsItem/2.0",
+        "size": 1,
+        "title": "Database: CPU and storage in percent",
+        "chartType": 2,
+        "resourceType": "microsoft.dbforpostgresql/flexibleservers",
+        "metricScope": 0,
+        "resourceIds": [
+          "RESOURCE_GROUP/providers/Microsoft.DBforPostgreSQL/flexibleServers/DATABASE_SERVER"
+        ],
+        "timeContextFromParameter": "time",
+        "metrics": [
+          {
+            "namespace": "microsoft.dbforpostgresql/flexibleservers",
+            "metric": "microsoft.dbforpostgresql/flexibleservers-Saturation-cpu_percent",
+            "aggregation": "4",
+            "columnName": ""
+          },
+          {
+            "namespace": "microsoft.dbforpostgresql/flexibleservers",
+            "metric": "microsoft.dbforpostgresql/flexibleservers-Saturation-storage_percent",
+            "aggregation": "4",
+            "columnName": ""
+          }
+        ],
+        "gridSettings": {
+          "rowLimit": 100
+        }
+      }
+    },
+    {
+      "type": 3,
+      "name": "log-size",
+      "customWidth": "50",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "Usage\n| where IsBillable\n| summarize MB = round(sum(Quantity), 2) by day = bin(TimeGenerated, 1d)\n| order by day desc",
+        "size": 1,
+        "title": "Logs per day in MB (the cap is 150)",
+        "noDataMessage": "Nothing in this time.",
+        "timeContextFromParameter": "time",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "RESOURCE_GROUP/providers/Microsoft.OperationalInsights/workspaces/log-terrascan"
+        ],
+        "visualization": "table"
+      }
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}
