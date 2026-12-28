@@ -22,7 +22,7 @@ Microsoft lets a user change their own city, state and country, but not a birthd
 - The API accepts only a JPEG of at most 100 kB, by its first and last bytes. Nothing on our side opens it. It is sent back only to its owner, as text inside JSON.
 - The phone number is not checked with a message, and TerraScan does not use it.
 - Errors of the database do not show the values of a query, because errors go to the log.
-- The page "Credits and privacy" says what is kept and where. The profile page does not.
+- The privacy policy says what is kept and where (ADR 0044). The profile page does not.
 
 ## Alternatives considered
 

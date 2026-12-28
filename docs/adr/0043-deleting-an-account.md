@@ -31,6 +31,6 @@ The API faces the internet and may only read files (ADR 0035). At Microsoft, [on
 ## Consequences
 
 - The owner has to look for deleted accounts at least every 30 days.
-- Database backups and deleted files stay in Azure for 7 days. Microsoft can restore a deleted user for 30 days. The page "Credits and privacy" says so.
+- Database backups and deleted files stay in Azure for 7 days. Microsoft can restore a deleted user for 30 days. The privacy policy says so ([ADR 0044](0044-public-privacy-policy.md)).
 - When the storage refuses, the files stay until the worker is woken for something else. The worker does not stay awake for it, because that costs money. Each failure is an error in the log.
 - The limit of jobs per user starts again after deleting the account. The limit for all users still holds.
