@@ -154,16 +154,19 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 ## M8 Cloud
 
 - [ ] **T-8.1** By hand in the portal: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Write the settings and their checks in `docs/cloud.md` (ADR 0035).
-- [ ] **T-8.2** Images built in CI and pushed to GHCR. (`docker` is already in `.github/dependabot.yml`.)
+  Done: everything but the Container Apps environment. The database has its tables, the models, fires, buildings and roads. Open: the Container Apps environment, together with T-8.3.
+- [ ] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
+  Done: the job `images` in `ci.yml`. Open: its first run on GitHub, and making the two packages public.
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), explain (internal). The API can only read Blob, the worker can also write.
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
-  Done: the code (ADR 0035). Open: the identities in Azure, and one check there.
+  Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. Open: one check with the apps in Azure (T-8.3).
 - [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
-  Done: the checks in `docs/cloud.md` confirm it.
+  Done when the checks in `docs/cloud.md` confirm it. So far: the database firewall has only the developer, and refuses a connection without TLS. The API docs are off in the cloud. Open: the addresses of the apps, the internal ingress, and a try from another network.
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
+  Done: the budget alert. Open: the dashboard and G5.
 - [ ] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again.
 - [ ] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
@@ -179,6 +182,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
 - [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
 - [ ] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
+  Done: all four are in `ci.yml` (T-8.2). Open: the first run of Trivy on GitHub.
 - [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
 - [ ] **T-9.8** Reproducibility audit of 3 results.
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
