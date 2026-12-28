@@ -15,6 +15,8 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Images on GHCR | Public |
 | Container Apps environment, the API and the explain service | Created |
 | Worker and the queue that wakes it | Created, and tried with a real job on 2026-12-28 |
+| Deployment from GitHub (T-8.6) | Set up, not yet tried |
+| Dashboard | Created |
 
 ## Identities
 
@@ -65,7 +67,7 @@ The roles are given on the container `terrascan` and on the queue `wake`, not on
 | Setting | Value |
 |---|---|
 | Environment | `env-terrascan`, only the Consumption profile, no zone redundancy, no own network, logs to `log-terrascan` |
-| Image | From GHCR, with the commit as the tag (T-8.6 changes this to the digest) |
+| Image | From GHCR, by its digest. The tag `commit` of each app says which commit it is. |
 
 | App | Ingress | Identity | Copies | Size |
 |---|---|---|---|---|
@@ -96,6 +98,12 @@ The worker starts with `python -m terrascan.worker` and has `TERRASCAN_WORKER_SL
 | Daily cap | 0.15 GB, so that a month stays under the free 5 GB |
 | Data retention | 30 or 31 days |
 
+## Dashboard
+
+The workbook `TerraScan` in the resource group shows jobs, tiles, warnings, running copies, the load of the database, the size of the logs, and how much of the free CPU limit the worker has used. It reads our logs and the metrics of Azure. It does not show the length of the queue or the age of the newest image (spec §14), because these are not in the logs.
+
+It is made from `config/dashboard.json`. To change it, change that file, replace `RESOURCE_GROUP` by the resource ID of the group and `DATABASE_SERVER` by the name of the server, and paste the result into the workbook: Edit > Advanced Editor. The subscription needs the resource provider `Microsoft.Insights`.
+
 ## Static Web App
 
 | Setting | Value |
@@ -103,10 +111,30 @@ The worker starts with `python -m terrascan.worker` and has `TERRASCAN_WORKER_SL
 | Plan | Free |
 | Source | Other |
 
-The deployment token can replace the website. It is a secret.
+The deployment token can replace the website. It is a secret. The workflow asks for it each time, so it is not in GitHub.
+
+## Deployment from GitHub
+
+[ADR 0042](adr/0042-deploy-from-github.md) says why.
+
+| Where | Setting | Value |
+|---|---|---|
+| Azure | Identity | `id-terrascan-deploy`, used by no app |
+| Azure | Its federated credential | This repository with the environment `production`, audience `api://AzureADTokenExchange`. The subject has the numbers of the owner and the repository. |
+| Azure | Its only role, on the resource group | `TerraScan deploy`, our own role with six actions and no data actions |
+| GitHub | Environment `production` | Only the branch `main`. Secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. They are no passwords, but hidden in the logs. |
+| GitHub | Variables | `VITE_API_URL` and the three `VITE_AUTH_` values of `frontend/.env.example` |
+| GitHub | Ruleset `main` | No deletion and no force push |
+
+**Check:** in GitHub, the repository has no secret except the three above. In Azure, the identity has one role and one federated credential.
+
+**To go back:** Actions > Deploy > Run workflow, with the 40 characters of an older commit of `main`.
+
+**When a commit changes the database:** the deployment stops. Set `TERRASCAN_DATABASE_URL` to the database in Azure, run `alembic upgrade head`, and start the workflow by hand with the box for the database ticked.
 
 ## Cost
 
 - A budget of 10 CAD per month sends an email at 50%, 80% and 100%. It does not stop anything.
 - The free account ends after 30 days. The services go on only after a move to pay-as-you-go.
-- The database (B1ms, 32 GB) is free until 12 months after the account was created.
+- The database (B1ms, 32 GB) is free until 12 months after the account was created. After that its CPU alone costs about 19 CAD per month, which is more than the budget.
+- One map kept the worker awake for 7 minutes. The free CPU limit is enough for about 210 such maps per month.
