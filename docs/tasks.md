@@ -161,7 +161,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
   Done: the code (ADR 0035). Open: the identities in Azure, and one check there.
 - [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
-- [ ] **T-8.7** Network: no public DB, TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
+- [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
   Done: the checks in `docs/cloud.md` confirm it.
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
 - [ ] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again.
