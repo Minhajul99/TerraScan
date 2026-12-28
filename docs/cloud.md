@@ -15,7 +15,7 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Images on GHCR | Public |
 | Container Apps environment, the API and the explain service | Created |
 | Worker and the queue that wakes it | Created, and tried with a real job on 2026-12-28 |
-| Deployment from GitHub (T-8.6) | Set up, not yet tried |
+| Deployment from GitHub (T-8.6) | Works. The first one was on 2026-12-28 |
 | Dashboard | Created |
 
 ## Identities
