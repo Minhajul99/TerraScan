@@ -519,7 +519,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 ### 15.2 Authentication and authorization
 
-- Everything except `/health`, `/ready` and the credits page requires an Entra External ID JWT. Check the signature (JWKS), `iss`, `aud`, `exp` and `nbf`.
+- Everything except `/health`, `/ready`, the credits page and the privacy policy requires an Entra External ID JWT. Check the signature (JWKS), `iss`, `aud`, `exp` and `nbf`.
 - Load every owned resource by `(id, user_id)`. Return 404 if it isn't the caller's. IDs are UUIDv4.
 - The IDOR test suite covers every owned route.
 - `AUTH_DISABLED=true` is allowed only when `ENV=local`. Otherwise the app refuses to start.
@@ -527,6 +527,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - Names and email addresses are kept only at Microsoft. The profile page reads and changes them there. Our API and database never get them (ADR 0036). The same is true for city, state and country.
 - A user may add a birthday, a phone number and a picture. They are in our database, and only the user gets them (ADR 0037). They are never in a log.
 - A user can delete their account. That deletes their data in our database at once and their files soon after. The owner deletes the sign-in at Microsoft within 30 days (ADR 0043).
+- The privacy policy at `/privacy` is open to everybody and has no script. A change of what is kept, sent or deleted also changes the policy and its date (ADR 0044).
 
 ### 15.3 API and input handling
 
