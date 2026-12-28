@@ -326,7 +326,7 @@ for (const { width, height } of SCREENS) {
     service.me = { ...ANNA, surname: null };
     const fits = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      const inside = header(page).locator("h1, .help, .sign-in, .account-button, .steps");
+      const inside = header(page).locator("h1, .help, .to-maps, .sign-in, .account-button, .steps");
       const boxes = [];
       for (const part of await inside.all()) {
         const box = (await part.isVisible()) ? await part.boundingBox() : null;
@@ -357,11 +357,13 @@ for (const { width, height } of SCREENS) {
     await openMenu(page);
     await expect(header(page).getByRole("link", { name: "Your profile" })).toBeInViewport({ ratio: 1 });
     // Nothing of the map lies over it, also not at its edge.
-    const onTop = await page.locator(".account-menu a").evaluate((link) => {
-      const { right, top, height } = link.getBoundingClientRect();
-      return document.elementFromPoint(right - 4, top + height / 2) === link;
-    });
-    expect(onTop).toBe(true);
+    const onTop = await page.locator(".account-menu a").evaluateAll((links) =>
+      links.map((link) => {
+        const { right, top, height } = link.getBoundingClientRect();
+        return document.elementFromPoint(right - 4, top + height / 2) === link;
+      }),
+    );
+    expect(onTop).toEqual([true, true]);
     await page.screenshot({ path: info.outputPath("menu.png") });
     await header(page).getByRole("link", { name: "Your profile" }).click();
     await page.getByRole("button", { name: "Change password" }).click({ trial: true });

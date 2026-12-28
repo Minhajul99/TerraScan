@@ -218,6 +218,40 @@ const ANSWERS: Record<string, unknown> = {
   },
 };
 
+/** An area with a ragged edge, like a burn. */
+const ragged = (corners: number) => ({
+  type: "Polygon",
+  coordinates: [
+    Array.from({ length: corners + 1 }, (_, i) => {
+      const turn = ((i % corners) / corners) * 2 * Math.PI;
+      const far = 0.03 + 0.012 * Math.sin(turn * 3) + (i % corners % 2) * 0.004;
+      return [-53.1 + 1.6 * far * Math.cos(turn), 47.8 + far * Math.sin(turn)];
+    }),
+  ],
+});
+const MAPS = {
+  truncated: true,
+  disclaimer: JOB.disclaimer,
+  maps: [
+    { status: "succeeded", fire: { name: "Kingston", source_id: "2025_684" }, burned_km2: 84.1 },
+    { status: "running", fire: null },
+    { status: "queued", fire: { name: null, source_id: "2024_512" } },
+    { status: "partial", fire: { name: "A fire with a long name near Northwest Gander River", source_id: "1" }, burned_km2: 0 },
+    { status: "failed", fire: { name: "Paradise Lake", source_id: "2022_260" } },
+    { status: "cancelled", fire: null },
+  ].map((map, i) => ({
+    burned_km2: null,
+    ...map,
+    id: i === 0 ? ID : ID.replace("abcd", `000${String(i)}`),
+    outline: i === 5 ? GEOMETRY : ragged(20 + i * 9),
+    fire_start: "2025-08-03",
+    created_at: "2025-12-26T15:00:00Z",
+    tiles_total: 18,
+    tiles_done: 8,
+    tiles_failed: 2,
+  })),
+};
+
 async function standIn(page: Page): Promise<void> {
   await page.route(/maps-cartes\.services\.geo\.ca|tiles\.maps\.eox\.at|amazonaws/, (route) => route.abort());
   await page.route(/\/api\/v1\//, (route) => {
@@ -228,6 +262,7 @@ async function standIn(page: Page): Promise<void> {
         body: `event: job\ndata: ${JSON.stringify(path.includes(RUNNING_ID) ? RUNNING : JOB)}\n\n`,
       });
     }
+    if (path === "/jobs") return route.fulfill({ json: MAPS });
     if (path === `/jobs/${RUNNING_ID}`) return route.fulfill({ json: RUNNING });
     if (/\/(layers\/(best|forest)|recovery\/\d+)\/tiles\//.test(path)) {
       return route.fulfill({ contentType: "image/png", body: RED_TILE });
@@ -473,6 +508,26 @@ for (const { name, width, height } of SCREENS) {
         await fits(page, width);
         await page.screenshot({ path: info.outputPath(`${tab}.png`) });
       }
+    });
+
+    test("my maps", async ({ page }, info) => {
+      await standIn(page);
+      await page.goto("/#maps");
+      const maps = page.getByRole("list", { name: "Maps" }).getByRole("link");
+      await expect(maps).toHaveCount(MAPS.maps.length);
+      for (const map of await maps.all()) {
+        await apart(map.locator(".shape"), map.locator("strong"));
+        await apart(map.locator("strong"), map.locator(".state"));
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await page.screenshot({ path: info.outputPath("maps.png") });
+      await maps.first().click();
+      await expect(page.getByRole("heading", { name: "Kingston" })).toBeVisible();
+      if (width > 640) await page.getByRole("link", { name: "My maps" }).click();
+      else await page.goBack();
+      await expect(maps.first()).toBeVisible();
     });
 
     test("the credits", async ({ page }) => {
