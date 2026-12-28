@@ -42,7 +42,8 @@ The network type of the database and of the Container Apps environment cannot be
 ## Consequences
 
 - One layer of protection less. If an identity had too many rights, or the login of the server had a fault, the network would not stop an attacker.
-- Azure can change the outbound addresses of the apps. Then the database refuses them until the list is updated. The readiness check of the API shows this.
-- Other customers of Azure may use the same outbound addresses. The firewall keeps out most of the internet, and the login keeps out the rest.
+- Azure lists 161 outbound addresses for our API (December 2026), not a few. They belong to Azure, and other customers in the region use them too. The owner chose to allow exactly these. That keeps out most of the internet, and the login keeps out the rest. It is stricter than letting in all of Azure.
+- Azure can change the list. Then the database can refuse the apps until the rules are updated. The readiness check of the API shows this.
+- The rules are too many to type. They are named `apps-<address>`, so that a script can add and remove them without touching the rule of the developer.
 - Moving to a private network later means a new database and a new Container Apps environment, and copying the data.
 - The settings and their checks are in [docs/cloud.md](../cloud.md). They are repeated before the app is public (T-9.7).
