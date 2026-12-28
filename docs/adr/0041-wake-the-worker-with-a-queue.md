@@ -36,7 +36,7 @@ Microsoft documents scale rules with a managed identity for its storage queues.
 
 ## Consequences
 
-- The first job after a pause waits until the worker has started.
+- The first job after a pause waits until the worker has started. In a first try on 2026-12-28 that took about 40 seconds, and the map of 9 tiles was ready after 105 seconds.
 - The worker runs for 5 to 6 minutes after the last job, which counts towards the free limit.
 - Azure looks into the queue about 86,000 times a month. That costs about 0.05 CAD.
 - A job that takes longer than a day stops when its note ends, and goes on with the next job of any user.
