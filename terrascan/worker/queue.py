@@ -380,8 +380,11 @@ def renew(db: Connection, worker: str, lease_s: float = LEASE_S) -> int:
 
 
 def cancelled(db: Connection, jobs: Sequence[uuid.UUID]) -> set[uuid.UUID]:
-    """Which of these jobs the user has stopped."""
-    query = text("SELECT id FROM jobs WHERE id = ANY(:jobs) AND status = 'cancelled'")
+    """Which of these jobs the user has stopped, or deleted with their account."""
+    query = text(
+        "SELECT asked.id FROM unnest(CAST(:jobs AS uuid[])) AS asked (id) WHERE NOT EXISTS "
+        "(SELECT 1 FROM jobs WHERE jobs.id = asked.id AND jobs.status <> 'cancelled')"
+    )
     return set(db.scalars(query, {"jobs": list(jobs)}))
 
 
@@ -392,6 +395,25 @@ def unfinished(db: Connection) -> bool:
         "WHERE status IN ('queued', 'running', 'merging', 'exposure'))"
     )
     return bool(db.scalars(query).one())
+
+
+def files_to_remove(db: Connection) -> list[uuid.UUID]:
+    """Jobs of deleted accounts that can still have files (ADR 0043)."""
+    return list(db.scalars(text("SELECT job_id FROM removed_jobs WHERE NOT files_removed")))
+
+
+def files_removed(db: Connection, job: uuid.UUID) -> None:
+    query = text("UPDATE removed_jobs SET files_removed = true WHERE job_id = :job")
+    db.execute(query, {"job": job})
+
+
+def forget_removed(db: Connection) -> None:
+    """The API counts these jobs for a day."""
+    db.execute(
+        text(
+            "DELETE FROM removed_jobs WHERE files_removed AND created_at < now() - interval '1 day'"
+        )
+    )
 
 
 def queue_length(db: Connection) -> int:

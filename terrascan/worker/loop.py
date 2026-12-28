@@ -6,7 +6,7 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -23,6 +23,7 @@ from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import tiles_covering
 from terrascan.logs import job_context, redact, setup_logging
 from terrascan.pipeline.isolate import run_isolated, run_many
+from terrascan.pipeline.storage import open_storage
 from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps
 from terrascan.recovery.series import add_up, newest_image
 from terrascan.telemetry import continue_trace, meter, tracer
@@ -323,24 +324,53 @@ class Worker:
         if freed:
             logger.warning("took back %d tasks of workers that stopped", freed)
 
-    def _rest(self) -> None:
+    def _rest(self, running: Collection[uuid.UUID] = ()) -> None:
         """Take the notes away when all jobs are over. Then Azure stops this worker.
 
         The notes are read before the jobs. A job is stored before its note, so each of these
-        notes belongs to a job that the query sees.
+        notes belongs to a job that the query sees. The same is true for deleted accounts.
         """
-        if self.wake is None:
-            return
+        notes = []
         try:
-            notes = self.wake.notes()
-            if not notes:
-                return
-            with self.engine.begin() as db:
-                busy = queue.unfinished(db)
-            if not busy:
-                self.wake.drop(notes)
+            notes = self.wake.notes() if self.wake else []
         except WakeError as error:
             logger.warning("the wake-up queue does not answer: %s", error)
+        waiting = self._remove_files(running)
+        if self.wake is None or not notes or waiting:
+            return
+        with self.engine.begin() as db:
+            busy = queue.unfinished(db)
+        if busy:
+            return
+        try:
+            self.wake.drop(notes)
+        except WakeError as error:
+            logger.warning("the wake-up queue does not answer: %s", error)
+
+    def _remove_files(self, running: Collection[uuid.UUID]) -> bool:
+        """The files of deleted accounts (ADR 0043). True when some have to wait.
+
+        A job that is still running here could write one more file, so it has to stop first.
+        When the storage refuses, the worker may sleep: awake costs money. It tries again when
+        something else wakes it.
+        """
+        with self.engine.begin() as db:
+            jobs = queue.files_to_remove(db)
+        for job in jobs:
+            if job in running:
+                continue
+            with job_context(job):
+                try:
+                    open_storage(self.storage).remove_job(job)
+                except Exception as error:
+                    logger.error("could not remove the files: %s", type(error).__name__)
+                    continue
+                with self.engine.begin() as db:
+                    queue.files_removed(db, job)
+                logger.info("files of a deleted account removed")
+        with self.engine.begin() as db:
+            queue.forget_removed(db)
+        return any(job in running for job in jobs)
 
     def run(self) -> None:
         """Work until stop is set. Then give the open tasks back at once."""
@@ -352,7 +382,7 @@ class Worker:
                 try:
                     if time.monotonic() >= next_reap:
                         self._reap()
-                        self._rest()
+                        self._rest(set(running.values()))
                         next_reap = time.monotonic() + self.reap_every_s
                     if time.monotonic() >= next_look:
                         self._look_for_stops(list(set(running.values())))

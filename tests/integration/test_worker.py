@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 from threading import Thread
 from typing import Any
 
@@ -19,6 +20,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
 from terrascan.db.engine import create_db_engine
+from terrascan.pipeline.storage import FolderStorage, job_path
 from terrascan.pipeline.version import PIPELINE_VERSION
 from terrascan.pipeline.windows import Window
 from terrascan.recovery.map import RecoveryMapSpec
@@ -280,9 +282,11 @@ def run_until(live: Any, worker: Worker, done: Callable[[], bool], seconds: floa
     thread = Thread(target=worker.run)
     thread.start()
     end = time.monotonic() + seconds
-    while time.monotonic() < end and not done():
-        time.sleep(0.1)
-    worker.stop.set()
+    try:
+        while time.monotonic() < end and not done():
+            time.sleep(0.1)
+    finally:
+        worker.stop.set()  # otherwise the tests never end
     thread.join(20)
     assert not thread.is_alive()
 
@@ -435,6 +439,93 @@ def test_a_stopped_job_ends_and_the_next_one_starts(live: Any) -> None:
         live.admin, "SELECT DISTINCT status FROM job_tiles WHERE job_id = :job", job=stopped
     ) == [("cancelled",)]
     assert len(rows(live.admin, "SELECT 1 FROM tile_results")) == 1
+
+
+def remove_jobs(live: Any, *jobs: uuid.UUID, age: str = "1 minute") -> None:
+    """What the API does when somebody deletes their account."""
+    with live.admin.begin() as db:
+        for job in jobs:
+            db.execute(
+                text(
+                    "INSERT INTO removed_jobs (job_id, created_at) "
+                    "VALUES (:job, now() - CAST(:age AS interval))"
+                ),
+                {"job": job, "age": age},
+            )
+        db.execute(text("DELETE FROM users"))
+
+
+def write_map(folder: Path, job: uuid.UUID) -> Path:
+    file = folder / job_path(str(job), "best")
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"a map")
+    return file
+
+
+REMOVED = "SELECT files_removed FROM removed_jobs"
+
+
+def test_the_worker_removes_the_files_of_removed_jobs(live: Any, tmp_path: Path) -> None:
+    gone, other = uuid.uuid4(), uuid.uuid4()
+    file, kept = write_map(tmp_path, gone), write_map(tmp_path, other)
+    remove_jobs(live, gone)
+    wake: Any = Notes()
+    Worker(live.worker, str(tmp_path), wake=wake)._rest()
+    assert not file.parent.exists()
+    assert kept.exists()
+    assert rows(live.admin, REMOVED) == [(True,)]  # it still counts towards the daily limit
+    assert wake.left == []
+
+
+def test_old_removed_jobs_are_forgotten(live: Any, tmp_path: Path) -> None:
+    remove_jobs(live, uuid.uuid4(), age="25 hours")
+    Worker(live.worker, str(tmp_path))._rest()
+    assert rows(live.admin, REMOVED) == []
+
+
+def test_files_that_cannot_be_removed_do_not_keep_the_worker_awake(
+    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Awake costs money. It tries again when it is woken for something else."""
+
+    def broken(*_: Any) -> None:
+        raise PermissionError
+
+    job = uuid.uuid4()
+    write_map(tmp_path, job)
+    remove_jobs(live, job)
+    wake: Any = Notes()
+    worker = Worker(live.worker, str(tmp_path), wake=wake)
+    with monkeypatch.context() as patch:
+        patch.setattr(FolderStorage, "remove_job", broken)
+        worker._rest()
+    assert rows(live.admin, REMOVED) == [(False,)]
+    assert wake.left == []
+    worker._rest()
+    assert rows(live.admin, REMOVED) == [(True,)]
+
+
+def test_a_removed_job_stops_before_its_files_go(live: Any, tmp_path: Path) -> None:
+    """Its last file could otherwise be written after the others were removed."""
+    job = add_job(live.admin, TILES[:2])
+    seen = []
+
+    def tile(_: TileSpec, name: str) -> TileOutput:
+        if not seen:
+            remove_jobs(live, job)
+        seen.append(name)
+        time.sleep(1.5)  # several rounds of the worker
+        assert rows(live.admin, REMOVED) == [(False,)]
+        write_map(tmp_path, job)
+        return output()
+
+    wake: Any = Notes()
+    worker = Worker(live.worker, str(tmp_path), slots=1, run_tile=tile, wake=wake, reap_every_s=0.1)
+    run_until(live, worker, lambda: rows(live.admin, REMOVED) == [(True,)] and not wake.left)
+    assert len(seen) == 1  # the second tile was not started
+    assert rows(live.admin, REMOVED) == [(True,)]
+    assert not (tmp_path / "jobs" / str(job)).exists()
+    assert wake.left == []
 
 
 def _hang(_: TileSpec, __: str) -> TileOutput:
