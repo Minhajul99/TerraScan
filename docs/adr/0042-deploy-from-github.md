@@ -18,7 +18,7 @@ The spec asks for a model gate in the CI. It needs the training images, which ar
 - `deploy.yml` starts when the CI has passed on `main`. Nothing from a pull request or a fork is deployed.
 - It can also be started by hand for any commit of `main`, for example to go back.
 - Deployments run one after the other, and are never cancelled halfway.
-- Small changes are still pushed to `main` directly. Risky or large ones get a pull request.
+- All changes are pushed to `main` directly, because one person works on this project.
 
 **Who**
 

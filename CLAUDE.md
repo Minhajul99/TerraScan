@@ -165,7 +165,7 @@ New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 002
 - Config comes from env vars via pydantic-settings. `.env.example` lists the keys.
 - Large data (`data/`, rasters, weights) goes in DVC or Blob, never git.
 - Notebooks are for spikes. Move code into `terrascan/` with tests before depending on it.
-- Direct pushes to `main` are fine for small, low-risk changes. Use a PR, with the task ID in the title, for risky or large changes (migrations, auth, queue). Every push to `main` that passes the CI is deployed to Azure (ADR 0042).
+- Push directly to `main`, no PR needed: one person works on this project. Run all tests before the push. Every push to `main` that passes the CI is deployed to Azure, except one that changes the database: that deployment is started by hand (ADR 0042).
 
 ## Git
 
