@@ -40,7 +40,7 @@ The roles are given on the container `terrascan` and on the queue `wake`, not on
 | Secure transfer | Enabled | Settings > Configuration |
 | Minimum TLS version | 1.2 | Settings > Configuration |
 | Default to Microsoft Entra authorization | Enabled | Settings > Configuration |
-| Soft delete for files and containers | 7 days, as the page "Credits and privacy" says | Data management > Data protection |
+| Soft delete for files and containers | 7 days, as the privacy policy says | Data management > Data protection |
 | Container `terrascan` | Private | Data storage > Containers |
 | Public network access | All networks ([ADR 0039](adr/0039-public-addresses-with-firewall.md)). So keys and anonymous access must stay off. | Security + networking > Networking |
 
@@ -97,7 +97,7 @@ The worker starts with `python -m terrascan.worker` and has `TERRASCAN_WORKER_SL
 |---|---|
 | Pricing tier | Pay-as-you-go |
 | Daily cap | 0.15 GB, so that a month stays under the free 5 GB |
-| Data retention | 30 or 31 days |
+| Data retention | 30 days, as the privacy policy says |
 
 ## Dashboard
 
@@ -132,6 +132,24 @@ The deployment token can replace the website. It is a secret. The workflow asks 
 **To go back:** Actions > Deploy > Run workflow, with the 40 characters of an older commit of `main`.
 
 **When a commit changes the database:** the deployment stops. Set `TERRASCAN_DATABASE_URL` to the database in Azure, run `alembic upgrade head`, and start the workflow by hand with the box for the database ticked.
+
+## Google app
+
+It lets people sign in with Google ([ADR 0034](adr/0034-accounts-and-sign-in.md)). It is in the Google Cloud console, under Google Auth Platform. `WEBSITE` is the address of the Static Web App.
+
+| Setting | Value | Where |
+|---|---|---|
+| App name | `TerraScan` | Branding |
+| User support email | An address that everybody may see. Google offers only addresses that belong to the project. | Branding |
+| Logo | None. With a logo, Google has to verify the app first ([ADR 0044](adr/0044-public-privacy-policy.md)). | Branding |
+| Application home page | `https://WEBSITE` | Branding |
+| Application privacy policy link | `https://WEBSITE/privacy` | Branding |
+| Authorized domains | `ciamlogin.com`, `microsoftonline.com`, and `WEBSITE` | Branding |
+| User type | External | Audience |
+| Publishing status | In production | Audience |
+| Scopes | Only `openid`, `email` and `profile` | Data Access |
+
+**Check:** in a private window, sign in with a Google account that is not in the list of test users. Google shows no warning about an app that is not verified.
 
 ## Deleted accounts
 
