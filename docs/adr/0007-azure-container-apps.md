@@ -1,6 +1,6 @@
 # ADR 0007: Azure Container Apps for compute, not AKS
 
-- Status: Accepted. The use of Terraform is superseded by [ADR 0035](0035-manual-azure-setup-and-identities.md). The use of TiTiler is replaced by [ADR 0038](0038-map-tiles-in-the-api.md).
+- Status: Accepted. The use of Terraform is superseded by [ADR 0035](0035-manual-azure-setup-and-identities.md). The use of TiTiler is replaced by [ADR 0038](0038-map-tiles-in-the-api.md). How the workers scale is replaced by [ADR 0041](0041-wake-the-worker-with-a-queue.md).
 - Date: 2026-12-15
 - Spec: §10.3 (workers), §15.6 (identity), §15.9 (not exposed)
 

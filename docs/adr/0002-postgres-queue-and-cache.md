@@ -1,6 +1,6 @@
 # ADR 0002: PostgreSQL as the job queue and tile cache
 
-- Status: Accepted
+- Status: Accepted. The autoscaling is replaced by [ADR 0041](0041-wake-the-worker-with-a-queue.md).
 - Date: 2026-12-15
 - Spec: §10.3 (queue and workers), §10.4 (caches), §13 (NFRs)
 

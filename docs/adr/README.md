@@ -11,12 +11,12 @@ Rules:
 | ADR | Title | Status |
 |-----|-------|--------|
 | [0001](0001-postgis-database.md) | PostgreSQL 16 + PostGIS as the database | Accepted (PostGIS version superseded by 0014) |
-| [0002](0002-postgres-queue-and-cache.md) | PostgreSQL as the job queue and tile cache | Accepted |
+| [0002](0002-postgres-queue-and-cache.md) | PostgreSQL as the job queue and tile cache | Accepted (autoscaling replaced by 0041) |
 | [0003](0003-radar-and-optical-sensors.md) | Use both Sentinel-1 radar and Sentinel-2 optical | Accepted |
 | [0004](0004-train-across-canada.md) | Train on wildfires across Canada | Accepted |
 | [0005](0005-nl-fires-held-out-for-testing.md) | Hold out all NL fires for testing | Accepted |
 | [0006](0006-likely-affected-wording.md) | Report buildings as "likely affected", never "destroyed" | Accepted |
-| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted (Terraform superseded by 0035, TiTiler by 0038) |
+| [0007](0007-azure-container-apps.md) | Azure Container Apps for compute, not AKS | Accepted (Terraform superseded by 0035, TiTiler by 0038, scaling by 0041) |
 | [0008](0008-onnx-on-cpu.md) | Serve models with ONNX Runtime on CPU | Accepted |
 | [0009](0009-sse-for-job-status.md) | Server-Sent Events for live job status | Accepted |
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
@@ -50,3 +50,4 @@ Rules:
 | [0038](0038-map-tiles-in-the-api.md) | The API draws the map tiles | Proposed |
 | [0039](0039-public-addresses-with-firewall.md) | No private network: firewalls and identities instead | Proposed |
 | [0040](0040-images-on-ghcr.md) | Public images on GHCR, scanned before the push | Proposed |
+| [0041](0041-wake-the-worker-with-a-queue.md) | A note in a storage queue wakes the worker | Proposed |
