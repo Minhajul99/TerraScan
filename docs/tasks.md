@@ -157,8 +157,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: all of them exist, with their settings in `docs/cloud.md`. The database has its tables and data.
 - [x] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
   Done: the job `images` in `ci.yml` has pushed both images. They are public, and can be downloaded without signing in.
-- [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), explain (internal). The API can only read Blob, the worker can also write.
-  Done: the environment, the API and the explain service. Open: the worker, and one "Reasons" picture made in Azure.
+- [ ] **T-8.3** Container Apps: api, worker (sleeps without work, max 1, ADR 0041), explain (internal). The API can only read Blob, the worker can also write.
+  Done: the environment, the API, the explain service and the worker. Open: one real job, and one "Reasons" picture made in Azure.
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
