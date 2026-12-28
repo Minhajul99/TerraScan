@@ -163,11 +163,12 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
   Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. The worker has read and written files and the database in Azure with its identity. Open: the same check for the files that the API and the explain service read (T-8.3).
-- [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
+- [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main`, after the tests (ADR 0042). The model gate in the CI waits for T-2.6.
+  Done: the identity, the settings in GitHub and the workflow. Open: the first deployment, and the address of the website in the sign-in app.
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
-  Done when the checks in `docs/cloud.md` confirm it. So far: the database firewall has only the developer, and refuses a connection without TLS. The API docs are off in the cloud. Open: the addresses of the apps, the internal ingress, and a try from another network.
+  Done when the checks in `docs/cloud.md` confirm it. On 2026-12-28 every check passed: the firewall, TLS, the storage account, the internal ingress of the explain service, and the API without its docs. MLflow is not in Azure. Open: a try from a network that is not on the list.
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
-  Done: the budget alert. Open: the dashboard and G5.
+  Done: the budget alert and the dashboard (`config/dashboard.json`). Open: G5, at the end of M8.
 - [ ] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again.
 - [ ] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
