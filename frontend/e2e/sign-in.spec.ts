@@ -39,6 +39,8 @@ interface Service {
   lasts: number;
   /** What Microsoft knows about the user. */
   me: Record<string, unknown>;
+  /** How often our API was asked to delete the account. */
+  deleted: number;
   /** What our API knows about the user. */
   extras: { birthday: string | null; phone: string | null; picture: string | null };
 }
@@ -60,6 +62,7 @@ async function standIn(page: Page): Promise<Service> {
     accepts: true,
     lasts: 3600,
     me: { ...ANNA },
+    deleted: 0,
     extras: { birthday: null, phone: null, picture: null },
   };
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*" };
@@ -142,6 +145,11 @@ async function standIn(page: Page): Promise<Service> {
     service.tokens.push(authorization);
     if (!authorization) service.open.push(path);
     const refused = !authorization || !service.accepts;
+    if (!refused && path.endsWith("/account/delete")) {
+      service.deleted += 1;
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
     if (!refused && path.includes("/profile")) {
       const sent = route.request();
       if (sent.method() === "POST") {
@@ -319,6 +327,28 @@ test("asks a new user for a name, once, and changes it on the profile page", asy
   expect(wrong).toEqual([]);
 });
 
+test("deletes an account, and says so", async ({ page }) => {
+  const wrong = blocked(page);
+  const service = await standIn(page);
+  await page.goto("/");
+  await signIn(page);
+  await openMenu(page);
+  await header(page).getByRole("link", { name: "Your profile" }).click();
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await page.getByLabel(/I understand/).check();
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+  expect(service.deleted).toBe(1);
+  expect(service.me).toMatchObject({ givenName: null, surname: null, displayName: "Deleted account" });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toHaveText("Your account is deleted.");
+  // The same person again is a new user.
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Finish your account" })).toBeVisible();
+  await expect(page.getByLabel("First name")).toHaveValue("");
+  expect(wrong).toEqual([]);
+});
+
 for (const { width, height } of SCREENS) {
   test(`fits a screen of ${String(width)} x ${String(height)}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
@@ -368,6 +398,7 @@ for (const { width, height } of SCREENS) {
     await header(page).getByRole("link", { name: "Your profile" }).click();
     await page.getByRole("button", { name: "Change password" }).click({ trial: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: "Delete account" }).click();
     await page.screenshot({ path: info.outputPath("profile.png"), fullPage: true });
     await page.getByRole("button", { name: "Edit details" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
