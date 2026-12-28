@@ -419,6 +419,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 |-------|-------------|
 | `users` | id (uuid), entra_oid, created_at |
 | `user_details` | user_id, birthday, phone, picture. All optional (ADR 0037) |
+| `removed_jobs` | job_id, created_at, files_removed. Jobs of deleted accounts, for a day or until their files are gone (ADR 0043) |
 | `areas` | id, user_id, name, geom |
 | `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
 | `jobs` | id, user_id, area_id, job_type, parent_job_id, geom, epsg, fire_start, pre_start/end, post_start/end, sensors, season_mismatch, status, sev_model_version, sar_model_version, pipeline_version, s1_newest, s2_newest, error, merge_attempts, merge_lease_until, traceparent, created_at, finished_at (ADR 0023) |
@@ -452,6 +453,7 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | POST | `/areas`, GET `/areas` | Save and list areas |
 | GET | `/profile` | The optional details of the user who asks: birthday, phone number and picture (ADR 0037) |
 | POST | `/profile`, `/profile/picture` | Change or remove them |
+| POST | `/account/delete` | Delete the user who asks, with everything that belongs to them. Returns 204 (ADR 0043). |
 | POST | `/windows/suggest` | Default windows and season info for an area and fire start date. Checks the user's own windows instead when they are given. |
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
 | GET | `/jobs` | The user's own severity jobs, the newest 100: status, rough outline, burned area, and the known fire with the same area |
@@ -524,6 +526,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - The web app uses the authorisation code flow with PKCE and no client secret. Tokens are only in the session storage of the tab (ADR 0034).
 - Names and email addresses are kept only at Microsoft. The profile page reads and changes them there. Our API and database never get them (ADR 0036). The same is true for city, state and country.
 - A user may add a birthday, a phone number and a picture. They are in our database, and only the user gets them (ADR 0037). They are never in a log.
+- A user can delete their account. That deletes their data in our database at once and their files soon after. The owner deletes the sign-in at Microsoft within 30 days (ADR 0043).
 
 ### 15.3 API and input handling
 
@@ -564,7 +567,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - A public address with a firewall that lets in only our container apps, and the developer while they work on it (ADR 0039). Only Microsoft Entra logins, no passwords. TLS is required. In Azure the apps log in with a token of their managed identity, and check the certificate of the server (ADR 0035).
 - Roles:
   - `terrascan_migrate`: owns the tables and runs the migrations.
-  - `terrascan_api`: reads all tables. Inserts and updates users, user details, areas, jobs and job tiles only.
+  - `terrascan_api`: reads all tables. Inserts and updates users, user details, areas, jobs and job tiles only. Deletes only users, and lists the jobs of deleted accounts (ADR 0043).
   - `terrascan_worker`: reads jobs, fires, assets and model versions. Writes job progress, the queue, cache and results tables. No access to users, user details or areas.
 - The roles cannot log in. Logins are members of one role (ADR 0022).
 - No app connects as admin.
