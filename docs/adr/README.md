@@ -51,3 +51,4 @@ Rules:
 | [0039](0039-public-addresses-with-firewall.md) | No private network: firewalls and identities instead | Proposed |
 | [0040](0040-images-on-ghcr.md) | Public images on GHCR, scanned before the push | Proposed |
 | [0041](0041-wake-the-worker-with-a-queue.md) | A note in a storage queue wakes the worker | Proposed |
+| [0042](0042-deploy-from-github.md) | GitHub deploys main to Azure, without a password | Proposed |
