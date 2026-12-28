@@ -25,7 +25,7 @@ from rasterio.io import MemoryFile
 from shapely.geometry import Polygon, box
 from sqlalchemy import text
 
-from terrascan.api import events
+from terrascan.api import events, maps
 from terrascan.api.auth import TokenVerifier
 from terrascan.api.main import create_app
 from terrascan.api.settings import ApiSettings
@@ -633,6 +633,72 @@ def test_a_fire_that_cannot_become_an_area(live: Any, api: TestClient) -> None:
     assert api.get(f"{API}/fires/{huge}").status_code == 401
 
 
+def shifted(west: float) -> dict[str, Any]:
+    """The usual area, moved to the west."""
+    ring = [[x - west, y] for x, y in AREA["coordinates"][0]]
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+def test_a_list_of_the_users_maps(live: Any, api: TestClient) -> None:
+    assert api.get(f"{API}/jobs", headers=ALICE).json()["maps"] == []
+    old = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, old["id"])
+    new = api.post(f"{API}/jobs", json=JOB | {"geometry": shifted(0.3)}, headers=ALICE).json()
+
+    found = api.get(f"{API}/jobs", headers=ALICE).json()
+    assert found["disclaimer"] == DISCLAIMER
+    assert found["truncated"] is False
+    running, ready = found["maps"]
+    assert (running["id"], ready["id"]) == (new["id"], old["id"])  # the newest first
+    assert (running["status"], running["burned_km2"]) == ("queued", None)
+    assert (running["tiles_total"], running["tiles_done"]) == (len(new["tiles"]), 0)
+    assert ready["status"] == "succeeded"
+    assert ready["burned_km2"] == 1.5 * (2 + 3 + 4 + 5)  # everything but unburned
+    assert ready["tiles_done"] == ready["tiles_total"] == len(old["tiles"])
+    assert ready["fire_start"] == JOB["fire_start"]
+    assert ready["outline"]["type"] in ("Polygon", "MultiPolygon")
+    assert "tiles" not in ready
+
+
+def test_a_map_has_the_name_of_its_fire(live: Any, api: TestClient) -> None:
+    """The fire has to be the area of the job, not only touch it."""
+    near = box(-53.201, 47.749, -53.139, 47.791).wkt
+    fires = {
+        "same": add_fire(live, "same", 2000, near),
+        "inside": add_fire(live, "inside", 90, box(-53.2, 47.75, -53.19, 47.76).wkt),
+        "around": add_fire(live, "around", 90_000, box(-53.5, 47.5, -53.0, 48.0).wkt),
+        "other year": add_fire(live, "other year", 2000, box(-53.2, 47.75, -53.14, 47.79).wkt),
+    }
+    with live.admin.begin() as db:
+        db.execute(text("UPDATE fires SET name = 'Kingston' WHERE id = :i"), {"i": fires["same"]})
+        db.execute(text("UPDATE fires SET year = 2024 WHERE id = :i"), {"i": fires["other year"]})
+    api.post(f"{API}/jobs", json=JOB, headers=ALICE)
+    api.post(f"{API}/jobs", json=JOB | {"geometry": shifted(0.08)}, headers=ALICE)
+
+    drawn, known = api.get(f"{API}/jobs", headers=ALICE).json()["maps"]
+    assert known["fire"] == {"name": "Kingston", "source_id": "same"}
+    assert drawn["fire"] is None
+
+
+def test_a_recovery_is_not_a_map_of_its_own(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, job["id"])
+    assert api.post(f"{API}/jobs/{job['id']}/recovery", headers=ALICE).status_code == 202
+    assert [m["id"] for m in api.get(f"{API}/jobs", headers=ALICE).json()["maps"]] == [job["id"]]
+
+
+def test_the_list_of_maps_has_an_end(
+    live: Any, api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(maps, "MAX_MAPS", 1)
+    first = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    assert api.get(f"{API}/jobs", headers=ALICE).json()["truncated"] is False
+    last = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    found = api.get(f"{API}/jobs", headers=ALICE).json()
+    assert found["truncated"] is True
+    assert [m["id"] for m in found["maps"]] == [last["id"]] != [first["id"]]
+
+
 def test_the_suggestion_can_check_the_users_own_windows(api: TestClient) -> None:
     def ask(**more: Any) -> httpx.Response:
         body = {"fire_start": "2025-08-03", "fire_end": "2025-08-25"} | more
@@ -991,6 +1057,8 @@ def test_ids_in_a_body_and_lists_are_owner_only(api: TestClient, foreign: dict[s
     body = {k: v for k, v in JOB.items() if k != "geometry"} | {"area_id": foreign["area_id"]}
     assert code(api.post(f"{API}/jobs", json=body, headers=BOB)) == (404, "not_found")
     assert api.get(f"{API}/areas", headers=BOB).json() == []
+    assert api.get(f"{API}/jobs", headers=BOB).json()["maps"] == []
+    assert len(api.get(f"{API}/jobs", headers=ALICE).json()["maps"]) == 1
 
 
 def test_every_route_but_health_needs_a_token(api: TestClient, foreign: dict[str, str]) -> None:
