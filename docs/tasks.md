@@ -158,11 +158,11 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
   Done: the job `images` in `ci.yml` has pushed both images. They are public, and can be downloaded without signing in.
 - [ ] **T-8.3** Container Apps: api, worker (sleeps without work, max 1, ADR 0041), explain (internal). The API can only read Blob, the worker can also write.
-  Done: the environment, the API, the explain service and the worker. Open: one real job, and one "Reasons" picture made in Azure.
+  Done: the environment, the API, the explain service and the worker. A real job woke the worker, which made the map and went to sleep again. Open: one "Reasons" picture made in Azure.
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
-  Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. Open: one check with the apps in Azure (T-8.3).
+  Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. The worker has read and written files and the database in Azure with its identity. Open: the same check for the files that the API and the explain service read (T-8.3).
 - [ ] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main` (tests + model gate first).
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
   Done when the checks in `docs/cloud.md` confirm it. So far: the database firewall has only the developer, and refuses a connection without TLS. The API docs are off in the cloud. Open: the addresses of the apps, the internal ingress, and a try from another network.
