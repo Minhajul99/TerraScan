@@ -22,7 +22,7 @@ Rules:
 | [0010](0010-tile-grid-and-crs.md) | UTM tile grid and CRS | Accepted |
 | [0011](0011-severity-classes-and-label-rule.md) | Severity classes and label rule | Accepted |
 | [0012](0012-data-splits.md) | Train, validation and test splits | Accepted |
-| [0013](0013-security-baseline.md) | Security baseline | Accepted (changed by 0038) |
+| [0013](0013-security-baseline.md) | Security baseline | Accepted (changed by 0038 and 0039) |
 | [0014](0014-postgis-3-6.md) | Move from PostGIS 3.4 to 3.6 | Accepted |
 | [0015](0015-smoke-mask.md) | Find missed smoke by blue reflectance, scene by scene | Accepted |
 | [0016](0016-fire-catalogue.md) | Build the fire catalogue from web services, with dates from two sources | Accepted |
@@ -48,3 +48,4 @@ Rules:
 | [0036](0036-profile-kept-at-microsoft.md) | The profile page, with names kept at Microsoft | Proposed (changed by 0037) |
 | [0037](0037-personal-details.md) | Personal details that a user may add | Proposed |
 | [0038](0038-map-tiles-in-the-api.md) | The API draws the map tiles | Proposed |
+| [0039](0039-public-addresses-with-firewall.md) | No private network: firewalls and identities instead | Proposed |
