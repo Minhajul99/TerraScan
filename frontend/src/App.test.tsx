@@ -550,7 +550,7 @@ test("needs at least one satellite, and shows why a job is refused", async () =>
   expect(calls[0]?.body).toMatchObject({ sensors: ["s1"] });
 });
 
-test("the credits name every licence and say who sees the visitor", () => {
+test("the credits name every licence and lead to the privacy policy", () => {
   window.history.replaceState(null, "", "#credits");
   answer({});
   render(<App />);
@@ -562,12 +562,11 @@ test("the credits name every licence and say who sees the visitor", () => {
     /modified Copernicus Sentinel data/,
     /National Burned Area Composite/,
     /WorldCover/,
-    /EOX IT Services in Austria\. Their server sees\s+the same, but only while you choose/,
     /CC BY-NC-SA 4\.0/,
-    /Natural Resources Canada\. Their server sees your IP\s+address/,
   ]) {
     expect(page).toHaveTextContent(text);
   }
+  expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy");
 });
 
 test("asks for the fires once, when the map has stopped moving", async () => {

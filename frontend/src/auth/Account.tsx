@@ -71,6 +71,9 @@ function Menu({ named }: { named: boolean }) {
             <a href="#profile">Your profile</a>
           </>
         )}
+        <a href="/privacy" target="_blank" rel="noreferrer">
+          Privacy
+        </a>
         <button type="button" onClick={signOut}>
           Sign out
         </button>

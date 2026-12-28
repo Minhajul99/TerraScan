@@ -19,7 +19,11 @@ export function Sheet({ step, panel, map }: Props) {
         <footer className="note">
           <p>
             TerraScan supports decisions. It does not replace an official damage assessment.{" "}
-            <a href="#credits">Credits and privacy</a>
+            <a href="#credits">Credits</a>{" "}
+            {/* In a tab of its own, because leaving the app loses an area that is being drawn. */}
+            <a href="/privacy" target="_blank" rel="noreferrer">
+              Privacy
+            </a>
           </p>
         </footer>
       </div>

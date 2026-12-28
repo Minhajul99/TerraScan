@@ -27,6 +27,7 @@ test("signs in, and out from the menu", async () => {
   expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
   fireEvent.click(account());
   expect(screen.getByRole("link", { name: "Your profile" })).toHaveAttribute("href", "#profile");
+  expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
   expect(screen.getByRole("link", { name: "My maps" })).toHaveAttribute("href", "#maps");
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(user.asked).toEqual(["sign-out"]);

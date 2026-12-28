@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-/** Who made the data, and what happens with the visitor's. It works without signing in. */
+/** Who made the data, and under which licences. It works without signing in. */
 export function Credits() {
   return (
     <main className="page">
       <a href="#">Back to the map</a>
-      <h1>Credits and privacy</h1>
+      <h1>Credits</h1>
 
       <h2>What TerraScan is</h2>
       <p>
@@ -71,52 +71,10 @@ export function Credits() {
       </dl>
 
       <h2>Privacy</h2>
-      <ul>
-        <li>
-          The background map comes straight from Natural Resources Canada. Their server sees your IP
-          address and which part of the map you look at.
-        </li>
-        <li>
-          The satellite background comes straight from EOX IT Services in Austria. Their server sees
-          the same, but only while you choose that background.
-        </li>
-        <li>
-          The heights for the 3D map come straight from Amazon Web Services in the United States.
-          Their server sees the same, but only while the map is in 3D or tilted.
-        </li>
-        <li>
-          Accounts are kept by Microsoft Entra External ID. You sign in on Microsoft’s page, which uses
-          its own cookies. Microsoft has your name, email address and password, and your city, province
-          or state and country if you add them. TerraScan never sees your password.
-        </li>
-        <li>
-          If you add a birthday, a phone number or a picture to your profile, TerraScan keeps them in
-          its own database. Only you see them, and you can remove them on your profile page. The
-          picture is made small in your browser, without hidden details such as where it was taken.
-        </li>
-        <li>
-          If you sign in with Google instead, Google learns that you use TerraScan, and gives your name
-          and email address to Microsoft.
-        </li>
-        <li>
-          While you are signed in, this browser tab remembers it. That ends when you sign out or close
-          the tab.
-        </li>
-        <li>
-          TerraScan keeps the areas that you analyse, their dates and their results. Only you can
-          open them.
-        </li>
-        <li>
-          You can delete your account on your profile page. TerraScan then deletes your maps, areas
-          and details at once, and the files of your maps soon after. Copies in our backups are gone after 7
-          days. We delete your sign-in at Microsoft within 30 days, and Microsoft keeps it for another
-          30 days before it is gone.
-        </li>
-        <li>
-          Buildings and roads have no addresses and no names of people, here or in our database.
-        </li>
-        <li>There is no advertising and no tracking, and TerraScan itself sets no cookies.</li>
-      </ul>
+      <p>
+        The <a href="/privacy">privacy policy</a> says what TerraScan knows about you, and how to
+        delete it.
+      </p>
     </main>
   );
 }

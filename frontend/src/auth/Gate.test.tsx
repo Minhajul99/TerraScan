@@ -84,7 +84,12 @@ test("tells once that the account is deleted", async () => {
 test("the credits are open to everybody", async () => {
   window.history.replaceState(null, "", "/#credits");
   await open(null);
-  expect(screen.getByRole("heading", { name: "Privacy" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Credits" })).toBeInTheDocument();
+});
+
+test("a visitor finds the privacy policy", async () => {
+  await open(null);
+  expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
 });
 
 /** Microsoft, with somebody who has these names. */
