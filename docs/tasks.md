@@ -171,6 +171,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: the budget alert and the dashboard (`config/dashboard.json`). Open: G5, at the end of M8.
 - [x] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again. A map has the name of the known fire with the same area, because a job does not store a name.
 - [ ] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
+  Done: the web app, the API and the worker, tested with a stand-in for Microsoft and once by hand with a real test account on the local app (ADR 0043). The owner deletes the sign-in by hand. Open: the change of the database in Azure.
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
 - [x] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). The API draws the tiles itself, and TiTiler is removed (ADR 0038). Not yet tried in Azure.
 - [ ] **T-8.13** Profile page, with first and last name for every new account, and optional details and a picture (ADR 0036, ADR 0037).
