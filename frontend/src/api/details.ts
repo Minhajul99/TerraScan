@@ -19,6 +19,11 @@ export function saveDetails({ birthday, phone }: Details): Promise<Extras> {
   return request({ path: "/profile", body: { birthday, phone } });
 }
 
+/** Everything that TerraScan has of the user (ADR 0043). It cannot be undone. */
+export function deleteAccount(): Promise<void> {
+  return request({ path: "/account/delete", body: {} });
+}
+
 /** picture is a data URL of a JPEG. null removes it. */
 export function savePicture(picture: string | null): Promise<Extras> {
   const jpeg = picture && picture.slice(picture.indexOf(",") + 1);

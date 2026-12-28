@@ -1,17 +1,25 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
-import { type Details, type Extras, loadExtras, saveDetails, savePicture } from "../api/details";
+import {
+  deleteAccount,
+  type Details,
+  type Extras,
+  loadExtras,
+  saveDetails,
+  savePicture,
+} from "../api/details";
 import { Problem } from "../api/Problem";
 import {
   type Account,
+  clearAccount,
   loadProfile,
   LONGEST_NAME,
   nameIsMissing,
   type Profile as Person,
   saveAccount,
 } from "../auth/profile";
-import { signIn, signOut } from "../auth/session";
+import { signIn, signOut, signOutForGood } from "../auth/session";
 import { smallPicture } from "../picture";
 import { SaveForm } from "../SaveForm";
 import { day } from "../words";
@@ -85,6 +93,9 @@ export function Profile() {
           <button type="button" onClick={signOut}>
             Sign out
           </button>
+        </Setting>
+        <Setting name="Delete account">
+          <Deletion />
         </Setting>
       </div>
     </main>
@@ -337,6 +348,60 @@ function PersonalForm({ before, onSaved, onCancel }: FormProps) {
         </label>
       ))}
     </SaveForm>
+  );
+}
+
+function Deletion() {
+  const [state, setState] = useState<"closed" | "asking" | "kept">("closed");
+  const [agreed, setAgreed] = useState(false);
+
+  async function remove() {
+    // Names first. When that fails nothing is lost, and trying again does both.
+    await clearAccount();
+    await deleteAccount();
+    signOutForGood();
+  }
+
+  return (
+    <>
+      <p>
+        This deletes your maps and your details, and signs you out. A map that is in progress stops.
+      </p>
+      {state === "asking" ? (
+        <SaveForm
+          button="Delete my account"
+          busy="Deleting…"
+          ready={agreed}
+          save={remove}
+          onCancel={() => {
+            setAgreed(false);
+            setState("kept");
+          }}
+        >
+          <label className="choice">
+            <input
+              type="checkbox"
+              autoFocus
+              checked={agreed}
+              onChange={(event) => {
+                setAgreed(event.target.checked);
+              }}
+            />
+            <span>I understand that this cannot be undone.</span>
+          </label>
+        </SaveForm>
+      ) : (
+        <button
+          type="button"
+          autoFocus={state === "kept"} // the button that was pressed is gone
+          onClick={() => {
+            setState("asking");
+          }}
+        >
+          Delete account
+        </button>
+      )}
+    </>
   );
 }
 

@@ -26,6 +26,9 @@ const ME = "https://graph.microsoft.com/v1.0/me";
 const FIELDS = "givenName,surname,displayName,city,state,country,mail,identities";
 const NO_ANSWER = "Your profile cannot be reached. Check your connection and try again.";
 export const LONGEST_NAME = 64; // at Microsoft
+/** The owner looks for this name, to delete the sign-in at Microsoft too (docs/cloud.md). */
+const DELETED = "Deleted account";
+const NO_NAMES = new Set(["unknown", DELETED]);
 
 /** The reason is a code of Microsoft. It is only for a developer, in the console of the browser. */
 export function refused(reason: string): ApiError {
@@ -88,7 +91,7 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 function namesOf(me: Record<string, unknown>): Names {
   const names = { firstName: text(me.givenName), lastName: text(me.surname) };
   const whole = text(me.displayName);
-  if (names.firstName || names.lastName || whole === "unknown" || whole.includes("@")) return names;
+  if (names.firstName || names.lastName || NO_NAMES.has(whole) || whole.includes("@")) return names;
   const [firstName = "", ...rest] = whole.split(/\s+/);
   return { firstName, lastName: rest.join(" ") };
 }
@@ -128,6 +131,13 @@ export async function saveAccount(account: Account): Promise<void> {
   });
   // Microsoft can give the old values for some seconds more.
   if (known) known = { ...known, firstName, lastName, city, state, country };
+}
+
+/** Users cannot delete their sign-in at Microsoft, but they can empty it (ADR 0043). */
+export async function clearAccount(): Promise<void> {
+  const nothing = { givenName: null, surname: null, city: null, state: null, country: null };
+  await ask(ME, { ...nothing, displayName: DELETED });
+  known = null;
 }
 
 export function nameIsMissing({ firstName, lastName }: Names): boolean {

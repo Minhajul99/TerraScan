@@ -29,6 +29,7 @@ export type Session =
   | { state: "in" };
 
 const OFF: Session = { state: "off" };
+const GONE = "terrascan-deleted";
 const NO_ANSWER = "The sign-in service does not answer. Check your connection and try again.";
 
 let session: Session = OFF;
@@ -77,9 +78,13 @@ export async function startSession(service: Identity): Promise<void> {
     return token;
   }, ended);
   setProfileSource(service.profileToken);
+  const gone = window.sessionStorage.getItem(GONE) !== null;
+  window.sessionStorage.removeItem(GONE);
   let next: Session;
   try {
-    next = (await service.start()) ? await arrived() : { state: "out", notice: null };
+    next = (await service.start())
+      ? await arrived()
+      : { state: "out", notice: gone ? "Your account is deleted." : null };
   } catch {
     // Also when the user pressed Cancel. The reason is for Microsoft's own page to give.
     next = { state: "out", notice: "The sign-in did not finish. You can try again." };
@@ -115,6 +120,12 @@ export function signOut(): void {
   identity?.signOut().catch(() => {
     change({ state: "out", notice: null });
   });
+}
+
+/** After the account was deleted. The page of Microsoft comes in between, so remember why. */
+export function signOutForGood(): void {
+  window.sessionStorage.setItem(GONE, "yes");
+  signOut();
 }
 
 /** For tests: as if the page was just loaded. */

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { ApiError } from "../api/client";
 import * as details from "../api/details";
@@ -12,12 +12,15 @@ jest.mock("../auth/profile", () => ({
   ...jest.requireActual<typeof profiles>("../auth/profile"),
   loadProfile: jest.fn(),
   saveAccount: jest.fn(),
+  clearAccount: jest.fn(),
 }));
 jest.mock("../api/details");
 jest.mock("../picture");
 
 const load = jest.mocked(profiles.loadProfile);
 const saveAccount = jest.mocked(profiles.saveAccount);
+const clearAccount = jest.mocked(profiles.clearAccount);
+const deleteAccount = jest.mocked(details.deleteAccount);
 const loadExtras = jest.mocked(details.loadExtras);
 const saveDetails = jest.mocked(details.saveDetails);
 const savePicture = jest.mocked(details.savePicture);
@@ -41,6 +44,8 @@ beforeEach(async () => {
   window.sessionStorage.clear();
   load.mockReset().mockResolvedValue(ANNA);
   saveAccount.mockReset().mockResolvedValue(undefined);
+  clearAccount.mockReset().mockResolvedValue(undefined);
+  deleteAccount.mockReset().mockResolvedValue(undefined);
   loadExtras.mockReset().mockResolvedValue(NOTHING);
   saveDetails.mockReset().mockResolvedValue(NOTHING);
   savePicture
@@ -159,6 +164,7 @@ test("says when a file is not a picture", async () => {
 test("says nothing about where things are kept, or how it works", async () => {
   const { container } = render(<Profile />);
   await edit();
+  press("Delete account");
   expect(container).not.toHaveTextContent(/Microsoft|database|server|stored|kept|token|account number/i);
 });
 
@@ -188,6 +194,53 @@ test("can try again when the profile does not open", async () => {
   const alert = await screen.findByRole("alert");
   fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Anna Smith")).toBeInTheDocument();
+});
+
+const AGREE = /I understand/;
+
+test("deletes the account only after the user agreed, and then signs out", async () => {
+  render(<Profile />);
+  await screen.findByText("Anna Smith");
+  expect(screen.queryByLabelText(AGREE)).not.toBeInTheDocument();
+  press("Delete account");
+  expect(field(AGREE)).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Delete my account" })).toBeDisabled();
+  fireEvent.click(field(AGREE));
+  press("Delete my account");
+  await waitFor(() => {
+    expect(identity.asked).toEqual(["sign-out"]);
+  });
+  expect(clearAccount).toHaveBeenCalledTimes(1);
+  expect(deleteAccount).toHaveBeenCalledTimes(1);
+});
+
+test("the user can keep the account", async () => {
+  render(<Profile />);
+  await screen.findByText("Anna Smith");
+  press("Delete account");
+  press("Cancel");
+  expect(screen.getByRole("button", { name: "Delete account" })).toHaveFocus();
+  expect(deleteAccount).not.toHaveBeenCalled();
+  expect(identity.asked).toEqual([]);
+});
+
+test.each([
+  ["the names", clearAccount],
+  ["the maps", deleteAccount],
+])("stays signed in to try again when %s cannot be deleted", async (_, part) => {
+  part.mockRejectedValueOnce(new ApiError("unreachable", "No answer."));
+  render(<Profile />);
+  await screen.findByText("Anna Smith");
+  press("Delete account");
+  fireEvent.click(field(AGREE));
+  press("Delete my account");
+  expect(await screen.findByRole("alert")).toHaveTextContent("No answer.");
+  expect(identity.asked).toEqual([]);
+  press("Delete my account");
+  await waitFor(() => {
+    expect(identity.asked).toEqual(["sign-out"]);
+  });
+  expect(deleteAccount).toHaveBeenCalled();
 });
 
 test("signs out from here too", async () => {

@@ -4,6 +4,8 @@ import { ApiError } from "./api/client";
 
 interface Props {
   button: string;
+  /** On the button while it is under way. */
+  busy?: string;
   /** Whether what was typed can be saved. */
   ready: boolean;
   save: () => Promise<void>;
@@ -12,7 +14,7 @@ interface Props {
 }
 
 /** Fields that are saved together. What was typed stays when saving fails. */
-export function SaveForm({ button, ready, save, onCancel, children }: Props) {
+export function SaveForm({ button, busy = "Saving…", ready, save, onCancel, children }: Props) {
   const [state, setState] = useState<"open" | "saving" | ApiError>("open");
 
   function submit() {
@@ -44,7 +46,7 @@ export function SaveForm({ button, ready, save, onCancel, children }: Props) {
       )}
       <div className="choices">
         <button type="submit" className="main" disabled={state === "saving" || !ready}>
-          {state === "saving" ? "Saving…" : button}
+          {state === "saving" ? busy : button}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel}>

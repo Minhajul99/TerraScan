@@ -1,4 +1,11 @@
-import { loadProfile, nameIsMissing, resetProfile, saveAccount, setProfileSource } from "./profile";
+import {
+  clearAccount,
+  loadProfile,
+  nameIsMissing,
+  resetProfile,
+  saveAccount,
+  setProfileSource,
+} from "./profile";
 
 const ME = {
   givenName: "Anna",
@@ -79,6 +86,26 @@ test("asks once, and remembers what was saved", async () => {
   expect(await loadProfile()).toMatchObject({ firstName: "Ann", lastName: "Smith-Jones" });
 });
 
+test("empties a deleted account, and marks it for the owner", async () => {
+  microsoft(200, ME);
+  await loadProfile();
+  const sent = microsoft(204);
+  await clearAccount();
+  const [, options] = sent.mock.calls[0] as unknown as [string, RequestInit];
+  expect(options.method).toBe("PATCH");
+  expect(JSON.parse(options.body as string)).toEqual({
+    givenName: null,
+    surname: null,
+    displayName: "Deleted account",
+    city: null,
+    state: null,
+    country: null,
+  });
+  const asked = microsoft(200, {});
+  await loadProfile(); // nothing is remembered
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
 test("an answer without the fields is an empty profile, not a crash", async () => {
   microsoft(200, {});
   expect(await loadProfile()).toEqual({
@@ -105,7 +132,7 @@ test("takes the name apart when Microsoft has it only in one piece", async () =>
   expect(await loadProfile()).toMatchObject({ firstName: "Anna", lastName: "Maria Smith" });
 });
 
-test.each(["unknown", "anna@gmail.com", ""])("does not take %p for a name", async (displayName) => {
+test.each(["unknown", "anna@gmail.com", "", "Deleted account"])("does not take %p for a name", async (displayName) => {
   microsoft(200, { displayName });
   expect(await loadProfile()).toMatchObject({ firstName: "", lastName: "" });
 });

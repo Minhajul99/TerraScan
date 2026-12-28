@@ -4,7 +4,7 @@ import { answer } from "../test/api";
 import { FakeIdentity } from "../test/identity";
 import { Gate } from "./Gate";
 import { resetProfile } from "./profile";
-import { resetSession, startSession } from "./session";
+import { resetSession, signOutForGood, startSession } from "./session";
 
 jest.mock("../map/MapView", () => ({ MapView: () => <div>map</div> }));
 jest.mock("../App", () => ({ App: () => <div>the app</div> }));
@@ -69,6 +69,16 @@ test("tells somebody whose sign-in ended what to do", async () => {
   identity.start = () => Promise.reject(new Error("cancelled"));
   await act(() => startSession(identity));
   expect(screen.getByRole("alert")).toHaveTextContent("did not finish");
+});
+
+test("tells once that the account is deleted", async () => {
+  const identity = await open("token");
+  act(signOutForGood);
+  expect(identity.asked).toEqual(["sign-out"]);
+  await act(() => startSession(new FakeIdentity(null))); // back from Microsoft
+  expect(screen.getByRole("alert")).toHaveTextContent("Your account is deleted.");
+  await act(() => startSession(new FakeIdentity(null)));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 test("the credits are open to everybody", async () => {

@@ -1751,7 +1751,8 @@ table {
   max-width: none;
 }
 
-.settings .fields > :not(label) {
+.settings .fields > :not(label),
+.settings .fields > .choice {
   grid-column: 1 / -1;
 }
 
