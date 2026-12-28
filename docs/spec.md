@@ -362,7 +362,8 @@ RETURNING *;
 - **Retry:** up to 3 attempts, with waits of 30 s and 2 min between them. After that, `dead` with the error stored.
 - **Time limit:** each group runs in a process of its own, which is killed after 4 minutes without a sign of life (ADR 0023, ADR 0032).
 - **Idempotent:** deterministic blob paths, then upsert.
-- **Concurrency:** 4 groups per replica, max 2 replicas. A group needs about 2 GB of memory.
+- **Concurrency:** 4 groups at once in a worker, and 2 in Azure, where there is at most one worker with 4 GB (ADR 0041). A group needs about 2 GB of memory.
+- **Sleeping:** in Azure the worker runs only while there is work. The API leaves a note in a storage queue after it has stored a job, and the worker removes the notes when no job is unfinished. If the API cannot leave a note, it stops the job and answers 503 (ADR 0041).
 - **Merge trigger:** workers look for unfinished jobs without open tasks and claim them, with a lease and up to 3 attempts (ADR 0023). This includes jobs whose tiles all came from the cache.
 
 ### 10.4 Caches  [ADR]
@@ -551,7 +552,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 - No secrets in git. `.env` is gitignored and `.env.example` holds names only.
 - `gitleaks` runs as a pre-commit hook and in CI. GitHub secret scanning and push protection are on.
-- Managed identity for Blob and PostgreSQL. Any remaining secrets are stored as Container Apps secrets.
+- Managed identity for Blob, PostgreSQL and the wake-up queue. Any remaining secrets are stored as Container Apps secrets.
 - CI deploys to Azure through GitHub OIDC, scoped to the TerraScan resource group.
 - The settings of Azure that matter for security are listed in `docs/cloud.md`, with a way to check each (ADR 0035).
 - Logs never contain tokens, SAS URLs or `Authorization` headers.
