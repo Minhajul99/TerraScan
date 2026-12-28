@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
     preview: { port: 5173, strictPort: true, headers: settings.globalHeaders },
     worker: { format: "es" },
     // MapLibre alone is about 1 MB. This only moves the warning, for what we add ourselves.
-    build: { chunkSizeWarningLimit: 1500 },
+    build: {
+      chunkSizeWarningLimit: 1500,
+      rolldownOptions: { input: ["index.html", "privacy.html"] }, // the policy has no script
+    },
   };
 });

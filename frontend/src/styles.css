@@ -1,3 +1,5 @@
+@import "@fontsource-variable/national-park/wght.css";
+
 /* What grows on the barrens of Newfoundland: map lichen on rock, and fireweed after a fire.
    The panel is the lichen, and its edge on the map is the edge of a burn (edge.svg).
    Severity colours come from the API and are only used for severity. In the same way, --ready

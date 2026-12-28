@@ -34,6 +34,7 @@ test("no text of the app has a forbidden word", () => {
     (path) => /\.tsx?$/.test(path) && !path.includes(".test."),
   );
   expect(paths.length).toBeGreaterThan(20);
+  expect(readFileSync(join(process.cwd(), "privacy.html"), "utf8")).not.toMatch(FORBIDDEN);
   const wrong = paths.flatMap((path) =>
     textsOf(join(SOURCE, path))
       .filter((text) => FORBIDDEN.test(text))

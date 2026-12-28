@@ -1,4 +1,3 @@
-import "@fontsource-variable/national-park/wght.css";
 import "./styles.css";
 
 import { StrictMode } from "react";
