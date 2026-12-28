@@ -559,7 +559,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 ### 15.7 Database
 
-- No public endpoint (VNet, or a firewall limited to the Container Apps environment). TLS is required. In Azure the apps log in with a token of their managed identity, and check the certificate of the server (ADR 0035).
+- A public address with a firewall that lets in only our container apps, and the developer while they work on it (ADR 0039). Only Microsoft Entra logins, no passwords. TLS is required. In Azure the apps log in with a token of their managed identity, and check the certificate of the server (ADR 0035).
 - Roles:
   - `terrascan_migrate`: owns the tables and runs the migrations.
   - `terrascan_api`: reads all tables. Inserts and updates users, user details, areas, jobs and job tiles only.
@@ -576,7 +576,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 
 ### 15.9 Not exposed
 
-- MLflow, the database and the explain service have no public ingress. The explain service has no sign-in, so only the API may reach it.
+- MLflow and the explain service have no public ingress. The database is behind a firewall (§15.7). The explain service has no sign-in, so only the API may reach it.
 - OpenAPI `/docs` is public only in local env.
 
 ### 15.10 Acceptance
@@ -584,7 +584,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - IDOR suite passes.
 - The startup guard works.
 - CI security scans are green.
-- The checks in `docs/cloud.md` show no public Blob, DB or explain service.
+- The checks in `docs/cloud.md` pass: no anonymous access to Blob, no database open to other addresses, and no public explain service.
 - A ZAP baseline scan has no high findings.
 - The wording test passes.
 
