@@ -14,17 +14,17 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Models, fires, buildings and roads | Loaded |
 | Images on GHCR | Public |
 | Container Apps environment, the API and the explain service | Created |
-| Worker (T-8.3) | Next |
+| Worker and the queue that wakes it | Created. Not yet tried with a real job. |
 
 ## Identities
 
-| Identity | Files | Database |
-|---|---|---|
-| `id-terrascan-api` | Storage Blob Data Reader | member of `terrascan_api` |
-| `id-terrascan-worker` | Storage Blob Data Contributor | member of `terrascan_worker` |
-| `id-terrascan-explain` | Storage Blob Data Reader | none |
+| Identity | Files | Queue `wake` | Database |
+|---|---|---|---|
+| `id-terrascan-api` | Storage Blob Data Reader | Storage Queue Data Message Sender | member of `terrascan_api` |
+| `id-terrascan-worker` | Storage Blob Data Contributor | Storage Queue Data Message Processor | member of `terrascan_worker` |
+| `id-terrascan-explain` | Storage Blob Data Reader | none | none |
 
-The roles are given on the container `terrascan`, not on the whole account.
+The roles are given on the container `terrascan` and on the queue `wake`, not on the whole account.
 
 **Check:** Storage account > Containers > `terrascan` > Access Control (IAM) > Role assignments. The API and explain must not be under Contributor.
 
@@ -71,8 +71,20 @@ The roles are given on the container `terrascan`, not on the whole account.
 |---|---|---|---|---|
 | `terrascan-api` | From anywhere, port 8000, no HTTP | `id-terrascan-api` | 0 to 1 | 0.5 CPU, 1 GB |
 | `terrascan-explain` | Only from inside the environment, port 8001 | `id-terrascan-explain` | 0 to 1 | 1 CPU, 2 GB |
+| `terrascan-worker` | None | `id-terrascan-worker` | 0 to 1 | 2 CPU, 4 GB |
 
 The settings of the API are environment variables. None is a secret, and `AUTH_DISABLED` is not among them. The limits per user are counted in memory, so there must not be more than one copy.
+
+The worker starts with `python -m terrascan.worker` and has `TERRASCAN_WORKER_SLOTS=2`. The API and the worker both have `TERRASCAN_WAKE_QUEUE_URL`. The scale rule of the worker ([ADR 0041](adr/0041-wake-the-worker-with-a-queue.md)) cannot be made in the portal, because it logs in with an identity:
+
+```json
+{"name": "wake", "custom": {
+  "type": "azure-queue",
+  "identity": "<resource ID of id-terrascan-worker>",
+  "metadata": {"accountName": "<account>", "queueName": "wake", "queueLength": "1", "queueLengthStrategy": "visibleonly"}}}
+```
+
+**Check:** without a running job, the worker has 0 copies after about 6 minutes, and its system log has no `KEDAScalerFailed`.
 
 **Check:** without signing in, `/api/v1/ready` answers 200, `/api/v1/fires` 401, and `/api/v1/docs` and `/api/v1/openapi.json` 404. An address that starts with `http://` leads to `https://`. The address of the explain service answers 404 from the internet, also for `/health`.
 
