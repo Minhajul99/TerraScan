@@ -12,7 +12,9 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Budget alert | Created |
 | Database, its tables and the logins of the API and the worker | Created |
 | Models, fires, buildings and roads | Loaded |
-| Images (T-8.2), then Container Apps (T-8.3) | Next |
+| Images on GHCR | Public |
+| Container Apps environment, the API and the explain service | Created |
+| Worker (T-8.3) | Next |
 
 ## Identities
 
@@ -37,7 +39,7 @@ The roles are given on the container `terrascan`, not on the whole account.
 | Minimum TLS version | 1.2 | Settings > Configuration |
 | Default to Microsoft Entra authorization | Enabled | Settings > Configuration |
 | Container `terrascan` | Private | Data storage > Containers |
-| Public network access | Selected networks: the developer. All networks once the container apps exist ([ADR 0039](adr/0039-public-addresses-with-firewall.md)) | Security + networking > Networking |
+| Public network access | All networks ([ADR 0039](adr/0039-public-addresses-with-firewall.md)). So keys and anonymous access must stay off. | Security + networking > Networking |
 
 **Check:** open `https://<account>.blob.core.windows.net/terrascan?restype=container&comp=list` in a private window. It must show an error and no list of files.
 
@@ -51,12 +53,28 @@ The roles are given on the container `terrascan`, not on the whole account.
 | Backup | 7 days, locally redundant |
 | Authentication | Microsoft Entra only |
 | Connectivity | Public access (allowed IP addresses) |
-| Firewall | The developer, and the outbound addresses of the container apps. Nothing else. |
+| Firewall | The developer, and one rule `apps-<address>` for each outbound address of the container apps. Nothing else. |
 | Allow public access from any Azure service | Off |
 | Server parameter `azure.extensions` | `POSTGIS` |
 | Server parameter `require_secure_transport` | `on` |
 
-**Check:** the list under Networking has no range that starts with `0.0.0.0`. From a network that is not on the list, a connection must fail.
+**Check:** the list under Networking has no range that starts with `0.0.0.0`, and every rule has the same start and end address. The rules `apps-` are the same as `outboundIpAddresses` in the JSON view of the API. From a network that is not on the list, a connection must fail.
+
+## Container Apps
+
+| Setting | Value |
+|---|---|
+| Environment | `env-terrascan`, only the Consumption profile, no zone redundancy, no own network, logs to `log-terrascan` |
+| Image | From GHCR, with the commit as the tag (T-8.6 changes this to the digest) |
+
+| App | Ingress | Identity | Copies | Size |
+|---|---|---|---|---|
+| `terrascan-api` | From anywhere, port 8000, no HTTP | `id-terrascan-api` | 0 to 1 | 0.5 CPU, 1 GB |
+| `terrascan-explain` | Only from inside the environment, port 8001 | `id-terrascan-explain` | 0 to 1 | 1 CPU, 2 GB |
+
+The settings of the API are environment variables. None is a secret, and `AUTH_DISABLED` is not among them. The limits per user are counted in memory, so there must not be more than one copy.
+
+**Check:** without signing in, `/api/v1/ready` answers 200, `/api/v1/fires` 401, and `/api/v1/docs` and `/api/v1/openapi.json` 404. An address that starts with `http://` leads to `https://`. The address of the explain service answers 404 from the internet, also for `/health`.
 
 ## Log Analytics
 
