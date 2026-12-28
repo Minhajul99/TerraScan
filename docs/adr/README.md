@@ -49,3 +49,4 @@ Rules:
 | [0037](0037-personal-details.md) | Personal details that a user may add | Proposed |
 | [0038](0038-map-tiles-in-the-api.md) | The API draws the map tiles | Proposed |
 | [0039](0039-public-addresses-with-firewall.md) | No private network: firewalls and identities instead | Proposed |
+| [0040](0040-images-on-ghcr.md) | Public images on GHCR, scanned before the push | Proposed |
