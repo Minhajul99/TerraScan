@@ -553,7 +553,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - No secrets in git. `.env` is gitignored and `.env.example` holds names only.
 - `gitleaks` runs as a pre-commit hook and in CI. GitHub secret scanning and push protection are on.
 - Managed identity for Blob, PostgreSQL and the wake-up queue. Any remaining secrets are stored as Container Apps secrets.
-- CI deploys to Azure through GitHub OIDC, scoped to the TerraScan resource group.
+- After the CI has passed on `main`, GitHub deploys to Azure through OIDC, scoped to the TerraScan resource group. The identity can only change the container apps and upload the website. Changes of the database and models are deployed by hand (ADR 0042).
 - The settings of Azure that matter for security are listed in `docs/cloud.md`, with a way to check each (ADR 0035).
 - Logs never contain tokens, SAS URLs or `Authorization` headers.
 - If Copernicus Data Space is added later (stretch), its credentials are a Container Apps secret, read only by the worker.
