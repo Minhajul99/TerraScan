@@ -1,0 +1,124 @@
+# Deploy: puts a commit of main into Azure (ADR 0042).
+# It starts by itself after CI has passed on main. "Run workflow" deploys any older commit of
+# main again, for example to go back.
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "The whole commit (40 characters). Empty: the newest one."
+        type: string
+      database_ready:
+        description: "The database already has the changes that this commit needs"
+        type: boolean
+        default: false
+
+# Each job gets only what it needs.
+permissions: {}
+
+# One after the other. A deployment is never cancelled halfway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
+
+jobs:
+  # ===========================================================================
+  # website: builds the web app. It runs code of npm packages, so it cannot log in to Azure.
+  # ===========================================================================
+  website:
+    # Only for a commit that was pushed here, never for a pull request or a fork.
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' || (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event != 'pull_request' &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Take the commit, if it is one of main
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$COMMIT" origin/main
+          git checkout --quiet "$COMMIT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - run: npm ci
+        working-directory: frontend
+
+      # None of these is a secret: they are part of the web app that everybody downloads.
+      - run: npm run build
+        working-directory: frontend
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_AUTH_AUTHORITY: ${{ vars.VITE_AUTH_AUTHORITY }}
+          VITE_AUTH_CLIENT_ID: ${{ vars.VITE_AUTH_CLIENT_ID }}
+          VITE_AUTH_SCOPE: ${{ vars.VITE_AUTH_SCOPE }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # ===========================================================================
+  # azure: the only job that can change something in Azure. It installs no packages.
+  # The environment "production" accepts only the branch main.
+  # ===========================================================================
+  azure:
+    needs: website
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      id-token: write      # log in to Azure without a password. No other job has this.
+    env:
+      # Not passwords. As secrets they are hidden in the public logs.
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_GROUP: rg-terrascan
+      DATABASE_READY: ${{ inputs.database_ready && '--database-ready' || '' }}
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+    steps:
+      # The newest main, also when an older commit is deployed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0       # to compare the changes of the database
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website
+          path: website
+
+      - name: API, worker and explain service
+        run: python -m terrascan.deploy apps "$COMMIT" $DATABASE_READY
+
+      - name: Website
+        run: python -m terrascan.deploy website website
