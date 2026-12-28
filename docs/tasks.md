@@ -153,11 +153,12 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M8 Cloud
 
-- [ ] **T-8.1** By hand in the portal: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Write the settings and their checks in `docs/cloud.md` (ADR 0035).
-  Done: everything but the Container Apps environment. The database has its tables, the models, fires, buildings and roads. Open: the Container Apps environment, together with T-8.3.
-- [ ] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
-  Done: the job `images` in `ci.yml`. Open: its first run on GitHub, and making the two packages public.
+- [x] **T-8.1** By hand in the portal: resource group, PostgreSQL Flexible Server + PostGIS, Blob, Container Apps env, Static Web App, Log Analytics. Write the settings and their checks in `docs/cloud.md` (ADR 0035).
+  Done: all of them exist, with their settings in `docs/cloud.md`. The database has its tables and data.
+- [x] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
+  Done: the job `images` in `ci.yml` has pushed both images. They are public, and can be downloaded without signing in.
 - [ ] **T-8.3** Container Apps: api, worker (KEDA queue-length scaler, min 0, max 2), explain (internal). The API can only read Blob, the worker can also write.
+  Done: the environment, the API and the explain service. Open: the worker, and one "Reasons" picture made in Azure.
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
@@ -181,8 +182,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-9.3** Recovery results for 2+ NL fires.
 - [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
 - [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
-- [ ] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
-  Done: all four are in `ci.yml` (T-8.2). Open: the first run of Trivy on GitHub.
+- [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
+  Done: all four run in `ci.yml`, and pass.
 - [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
 - [ ] **T-9.8** Reproducibility audit of 3 results.
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
