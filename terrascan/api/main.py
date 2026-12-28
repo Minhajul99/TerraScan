@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from terrascan import __version__
 from terrascan.api import (
+    account,
     areas,
     assets,
     events,
@@ -112,6 +113,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         recovery,
         explain,
         profile,
+        account,
     )
     for module in modules:
         app.include_router(module.router, prefix=PREFIX)

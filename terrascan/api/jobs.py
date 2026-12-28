@@ -30,6 +30,7 @@ from terrascan.db.models import (
     JobTile,
     LandStat,
     ModelVersion,
+    RemovedJob,
     SeverityStat,
     TileResult,
 )
@@ -203,7 +204,9 @@ def check_limits(db: Session, user: CurrentUser, settings: ApiSettings) -> None:
             "You have reached the number of jobs per day.",
             {"limit": settings.user_jobs_per_day},
         )
-    if count(recent) >= settings.jobs_per_day:
+    deleted = RemovedJob.created_at > func.now() - timedelta(days=1)
+    gone = db.scalar(select(func.count()).select_from(RemovedJob).where(deleted)) or 0
+    if count(recent) + gone >= settings.jobs_per_day:
         raise ApiError(429, "daily_limit", "TerraScan has reached its number of jobs for today.")
 
 

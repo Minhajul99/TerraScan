@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from odc.geo.geobox import GeoBox
 from rasterio.io import MemoryFile
 from shapely.geometry import Polygon, box
-from sqlalchemy import text
+from sqlalchemy import func, select, table, text
 
 from terrascan.api import events, maps
 from terrascan.api.auth import TokenVerifier
@@ -1077,6 +1077,85 @@ def test_every_route_but_health_needs_a_token(api: TestClient, foreign: dict[str
 def test_a_token_of_an_hour_ago_does_not_work(api: TestClient) -> None:
     old = sign_in("alice", seconds=-timedelta(hours=1).total_seconds())
     assert api.get(f"{API}/areas", headers=old).status_code == 401
+
+
+# Deleting an account (ADR 0043)
+
+
+def left_over(live: Any) -> dict[str, int]:
+    """Rows of every table with something of a user."""
+    tables = (
+        "users, user_details, areas, jobs, job_tiles, results, severity_stats, land_stats, "
+        "recovery_maps"
+    )
+    with live.admin.connect() as db:
+        return {
+            name: db.scalars(select(func.count()).select_from(table(name))).one()
+            for name in tables.split(", ")
+        }
+
+
+def test_deleting_an_account_leaves_nothing(live: Any, api: TestClient) -> None:
+    api.post(f"{API}/areas", json={"name": "Mine", "geometry": AREA}, headers=ALICE)
+    api.post(f"{API}/profile", json={"birthday": None, "phone": "709 555 0100"}, headers=ALICE)
+    done = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, done)
+    recovery = api.post(
+        f"{API}/jobs/{done}/recovery", json={"years": [2026]}, headers=ALICE
+    ).json()["id"]
+    running = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    with live.worker.begin() as db:
+        assert queue.claim_tiles(db, "w", 1)
+    bell = Bell(live)
+    api.app.state.wake = bell  # type: ignore[attr-defined]
+
+    assert api.post(f"{API}/account/delete", headers=ALICE).status_code == 204
+    assert set(left_over(live).values()) == {0}
+    assert bell.stored == [0]  # the worker is called after it, to remove the files
+    with live.admin.connect() as db:
+        waiting = db.execute(text("SELECT job_id::text, files_removed FROM removed_jobs"))
+        assert {tuple(row) for row in waiting} == {
+            (done, False),
+            (recovery, False),
+            (running, False),
+        }
+    # The sign-in still works, with an empty account.
+    assert api.get(f"{API}/jobs", headers=ALICE).json()["maps"] == []
+    assert api.get(f"{API}/profile", headers=ALICE).json()["phone"] is None
+
+
+def test_deleting_an_account_changes_nothing_of_others(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, job["id"])
+    api.post(f"{API}/profile", json={"birthday": None, "phone": "709 555 0100"}, headers=ALICE)
+    before = left_over(live)
+    assert api.post(f"{API}/account/delete", headers=BOB).status_code == 204
+    assert left_over(live) == before
+    assert api.get(f"{API}/jobs/{job['id']}", headers=ALICE).json()["status"] == "succeeded"
+    with live.admin.connect() as db:
+        assert db.scalars(text("SELECT count(*) FROM removed_jobs")).one() == 0
+
+
+def test_an_account_can_be_deleted_twice(api: TestClient) -> None:
+    for _ in range(2):
+        assert api.post(f"{API}/account/delete", headers=ALICE).status_code == 204
+
+
+def test_an_account_is_deleted_when_nobody_can_be_woken(live: Any, api: TestClient) -> None:
+    """The files go later, when something else wakes the worker."""
+    api.post(f"{API}/jobs", json=JOB, headers=ALICE)
+    api.app.state.wake = Bell(live, works=False)  # type: ignore[attr-defined]
+    assert api.post(f"{API}/account/delete", headers=ALICE).status_code == 204
+    assert left_over(live)["jobs"] == 0
+
+
+def test_deleting_an_account_does_not_reset_the_limit_for_all(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    with TestClient(make_app(TERRASCAN_JOBS_PER_DAY=1)) as api:
+        assert api.post(f"{API}/jobs", json=JOB, headers=ALICE).status_code == 202
+        api.post(f"{API}/account/delete", headers=ALICE)
+        assert code(api.post(f"{API}/jobs", json=JOB, headers=ALICE)) == (429, "daily_limit")
 
 
 # The profile (ADR 0037)
