@@ -33,3 +33,12 @@ test("explains an answer that is not from the API, such as a proxy page", async 
   });
   await expect(request({ path: "/fires" })).rejects.toMatchObject({ code: "unreachable" });
 });
+
+test("an answer without content is no error", async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    status: 204,
+    json: () => Promise.reject(new SyntaxError("nothing there")),
+  });
+  await expect(request({ path: "/account/delete", body: {} })).resolves.toBeUndefined();
+});

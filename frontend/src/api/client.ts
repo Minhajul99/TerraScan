@@ -45,7 +45,7 @@ export async function request<T>({ path, body }: ApiRequest, signal?: AbortSigna
       ...(signal ? { signal } : {}),
     });
     ok = answer.ok;
-    data = await answer.json();
+    data = answer.status === 204 ? undefined : await answer.json(); // 204 has no content
   } catch (error) {
     if (signal?.aborted) throw error;
     throw unreachable();
