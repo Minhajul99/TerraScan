@@ -1,5 +1,6 @@
 # CI: the same checks as your laptop, run by GitHub on every push and PR.
 # Four jobs run in parallel: lint, test, frontend, audit.
+# When all four pass on main, images builds the two images and pushes them to GHCR.
 
 name: CI
 
@@ -189,3 +190,70 @@ jobs:
       - name: Audit frontend packages
         run: npm audit --audit-level=high
         working-directory: frontend
+
+  # ===========================================================================
+  # images: build, try, scan and push the two images of the Dockerfile (ADR 0040).
+  # Only on main, and only after every other job has passed.
+  # ===========================================================================
+  images:
+    needs: [lint, test, frontend, audit]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write      # push to GHCR. No other job has this.
+    env:
+      # The scanner is pinned by digest: in March 2026 its tags pointed to malware.
+      # Dependabot does not see this line. Update it by hand, to a version of a week or older.
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      SAFE: --rm --cap-drop ALL --security-opt no-new-privileges:true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          for target in app explain; do
+            docker build --target "$target" --tag "$target:ci" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          done
+
+      # Does everything load, without network and with read-only files, as in Azure?
+      - name: Try
+        run: |
+          docker run $SAFE --network none --read-only --tmpfs /tmp app:ci \
+            python -c "import terrascan.api.main, terrascan.worker.loop"
+          docker run $SAFE --network none --read-only --tmpfs /tmp explain:ci \
+            python -c "import terrascan.explain.app, terrascan.ml.gradcam"
+
+      # The scanner gets the images as files. It has no access to Docker and sees no token.
+      # Known vulnerabilities without a fix do not fail the build (ADR 0040).
+      - name: Scan
+        run: |
+          mkdir "$RUNNER_TEMP/images"
+          for target in app explain; do
+            docker save "$target:ci" --output "$RUNNER_TEMP/images/$target.tar"
+            chmod a+r "$RUNNER_TEMP/images/$target.tar"
+            docker run $SAFE --volume "$RUNNER_TEMP/images:/in:ro" \
+              --volume trivy-cache:/root/.cache "$TRIVY" image \
+              --input "/in/$target.tar" --scanners vuln,secret --severity HIGH,CRITICAL \
+              --ignore-unfixed --exit-code 1 --no-progress
+          done
+
+      # The tag is the commit. Azure takes the digest, which nobody can point elsewhere.
+      - name: Push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for target in app explain; do
+            image="$name-$target:$GITHUB_SHA"
+            docker tag "$target:ci" "$image"
+            docker push --quiet "$image"
+            docker inspect --format '- `{{index .RepoDigests 0}}`' "$image" >> "$GITHUB_STEP_SUMMARY"
+          done
+          docker logout ghcr.io
