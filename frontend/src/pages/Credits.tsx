@@ -107,6 +107,12 @@ export function Credits() {
           open them.
         </li>
         <li>
+          You can delete your account on your profile page. TerraScan then deletes your maps, areas
+          and details at once, and the files of your maps soon after. Copies in our backups are gone after 7
+          days. We delete your sign-in at Microsoft within 30 days, and Microsoft keeps it for another
+          30 days before it is gone.
+        </li>
+        <li>
           Buildings and roads have no addresses and no names of people, here or in our database.
         </li>
         <li>There is no advertising and no tracking, and TerraScan itself sets no cookies.</li>
