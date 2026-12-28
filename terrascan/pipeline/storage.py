@@ -5,6 +5,7 @@ paths relative to it, and every path is made here from checked parts, never from
 """
 
 import re
+import shutil
 import tempfile
 import uuid
 from abc import ABC, abstractmethod
@@ -51,6 +52,10 @@ def tile_path(tile: TileId, key: str, layer: TileLayer) -> str:
     return f"tiles/{tile}/{key}/{layer}.tif"
 
 
+def job_folder(job_id: uuid.UUID) -> str:
+    return f"jobs/{job_id}"
+
+
 def job_path(job_id: str, layer: Layer) -> str:
     return f"jobs/{job_id}/{layer}.tif"
 
@@ -93,6 +98,10 @@ class Storage(ABC):
     @abstractmethod
     def finished(self, path: str) -> Path:
         """A local copy of a file that never changes again, to read many times."""
+
+    @abstractmethod
+    def remove_job(self, job_id: uuid.UUID) -> None:
+        """Every file of one job. It is no error when some or all are gone already."""
 
     def write_raster(
         self, path: str, data: NDArray[Any], geobox: GeoBox, nodata: float | None
@@ -157,6 +166,11 @@ class FolderStorage(Storage):
         if not file.is_file():
             raise FileNotFoundError(path)
         return file
+
+    def remove_job(self, job_id: uuid.UUID) -> None:
+        folder = self.root / job_folder(job_id)
+        if folder.exists():
+            shutil.rmtree(folder)
 
 
 @lru_cache(maxsize=1)

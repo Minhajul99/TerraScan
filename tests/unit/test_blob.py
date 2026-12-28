@@ -1,6 +1,7 @@
 """Files in Azure Blob Storage, with a container in memory (ADR 0035)."""
 
 import hashlib
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +48,13 @@ class Container:
             raise ResourceNotFoundError(name)
         return Download(self.blobs[name])
 
+    def list_blob_names(self, name_starts_with: str) -> list[str]:
+        return [name for name in self.blobs if name.startswith(name_starts_with)]
+
+    def delete_blob(self, name: str) -> None:
+        if self.blobs.pop(name, None) is None:
+            raise ResourceNotFoundError(name)
+
 
 @pytest.fixture
 def container() -> Container:
@@ -73,6 +81,16 @@ def test_a_failed_write_leaves_nothing(storage: BlobStorage, container: Containe
         raise RuntimeError
     assert not container.blobs
     assert not part.parent.exists()
+
+
+def test_only_the_files_of_one_job_are_removed(storage: BlobStorage, container: Container) -> None:
+    job, other = uuid.uuid4(), uuid.uuid4()
+    kept = {f"jobs/{other}/best.tif", f"jobs/{job}0/best.tif", "models/sev-1/model.onnx"}
+    for name in {f"jobs/{job}/best.tif", f"jobs/{job}/recovery-2026.tif", *kept}:
+        container.blobs[name] = b"x"
+    storage.remove_job(job)
+    assert set(container.blobs) == kept
+    storage.remove_job(job)  # again, after a worker that stopped halfway
 
 
 def test_a_missing_file(storage: BlobStorage) -> None:

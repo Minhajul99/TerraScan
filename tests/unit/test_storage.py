@@ -1,5 +1,6 @@
 """Files of the pipeline (spec §10.6)."""
 
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -53,3 +54,14 @@ def test_a_raster_is_a_cog_with_the_grid_of_the_tile(tmp_path: Path) -> None:
         minx, miny, maxx, maxy = tile_bounds(TILE)
         assert tuple(file.bounds) == (minx - 320, miny - 320, maxx + 320, maxy + 320)
     assert [p.name for p in (tmp_path / "a").iterdir()] == ["b.tif"]  # no temporary file left
+
+
+def test_only_the_files_of_one_job_are_removed(tmp_path: Path) -> None:
+    storage = FolderStorage(tmp_path)
+    job, other = uuid.uuid4(), uuid.uuid4()
+    for one in (job, other):
+        with storage.writing(job_path(str(one), "best")) as file:
+            file.write_bytes(b"x")
+    storage.remove_job(job)
+    assert [folder.name for folder in (tmp_path / "jobs").iterdir()] == [str(other)]
+    storage.remove_job(job)  # nothing there any more

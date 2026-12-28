@@ -9,7 +9,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +21,7 @@ from azure.storage.blob import ContainerClient, StorageStreamDownloader
 from rasterio.io import MemoryFile
 
 from terrascan import identity
-from terrascan.pipeline.storage import Storage, checked
+from terrascan.pipeline.storage import Storage, checked, job_folder
 
 MAX_COPIES_BYTES = 500_000_000  # a layer has up to about 15 MB
 IN_USE_S = 60.0
@@ -118,6 +118,11 @@ class BlobStorage(Storage):
 
     def finished(self, path: str) -> Path:
         return self.copies.get(checked(path), lambda target: self._save(path, target))
+
+    def remove_job(self, job_id: uuid.UUID) -> None:
+        for name in self.container.list_blob_names(name_starts_with=f"{job_folder(job_id)}/"):
+            with suppress(ResourceNotFoundError):
+                self.container.delete_blob(name)
 
     def _save(self, path: str, target: Path) -> None:
         download = self._download(path)
