@@ -207,6 +207,35 @@ def check_limits(db: Session, user: CurrentUser, settings: ApiSettings) -> None:
         raise ApiError(429, "daily_limit", "TerraScan has reached its number of jobs for today.")
 
 
+def _stop(db: Session, job_id: uuid.UUID, user: CurrentUser) -> None:
+    """Cancel an owned job. First the tasks and then the job, the same order as in the worker."""
+    db.execute(
+        update(JobTile)
+        .where(JobTile.job_id == job_id, JobTile.status.in_(("pending", "retry", "claimed")))
+        .values(status="cancelled", lease_until=None)
+    )
+    db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.user_id == user.id, Job.status.not_in(FINISHED))
+        .values(status="cancelled", finished_at=func.now(), merge_lease_until=None)
+    )
+
+
+def wake_worker(request: Request, sessions: Db, job_id: uuid.UUID, user: CurrentUser) -> None:
+    """In Azure the worker sleeps (ADR 0041). Call it after the new job is stored.
+
+    Without a worker the job would wait forever, so it is stopped and the user can try again.
+    """
+    wake = request.app.state.wake
+    if wake is None or wake.ring():
+        return
+    with sessions() as db, db.begin():
+        _stop(db, job_id, user)
+    with job_context(job_id):
+        logger.error("job stopped, because no worker could be woken")
+    raise ApiError(503, "not_started", "The analysis could not start. Try again in a few minutes.")
+
+
 def _active_models(db: Session, sensors: list[Sensor]) -> dict[str, str]:
     kinds = [MODEL_OF_SENSOR[s] for s in sensors]
     rows = db.execute(
@@ -300,7 +329,9 @@ def start_job(
             logger.info("job created: %d tiles, %d from cache", len(names), len(cached))
         if len(cached) == len(names):
             response.status_code = 200
-        return describe(db, job)
+        created = describe(db, job)
+    wake_worker(request, sessions, created.id, user)
+    return created
 
 
 @router.get("/jobs/{job_id}")
@@ -317,17 +348,7 @@ def cancel_job(job_id: uuid.UUID, sessions: Db, user: SignedIn) -> JobOut:
     """
     with sessions() as db, db.begin():
         job = owned_job(db, job_id, user)
-        # First the tasks and then the job, the same order as in the worker.
-        db.execute(
-            update(JobTile)
-            .where(JobTile.job_id == job.id, JobTile.status.in_(("pending", "retry", "claimed")))
-            .values(status="cancelled", lease_until=None)
-        )
-        db.execute(
-            update(Job)
-            .where(Job.id == job.id, Job.user_id == user.id, Job.status.not_in(FINISHED))
-            .values(status="cancelled", finished_at=func.now(), merge_lease_until=None)
-        )
+        _stop(db, job.id, user)
         db.refresh(job)
         with job_context(job.id):
             logger.info("job stopped by the user, or already over: %s", job.status)

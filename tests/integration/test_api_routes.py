@@ -834,6 +834,52 @@ def test_stopping_a_job(live: Any, api: TestClient) -> None:
     assert api.post(url, headers=ALICE).json() == stopped.json()
 
 
+class Bell:
+    """Instead of the queue in Azure. Remembers which jobs were stored when it rang."""
+
+    def __init__(self, live: Any, works: bool = True) -> None:
+        self._live, self._works = live, works
+        self.stored: list[int] = []
+
+    def ring(self) -> bool:
+        with self._live.admin.connect() as db:
+            self.stored.append(db.scalars(text("SELECT count(*) FROM jobs")).one())
+        return self._works
+
+
+def test_a_new_job_wakes_the_worker(live: Any, api: TestClient) -> None:
+    """Only after it is stored, or the worker finds nothing to do and sleeps again."""
+    bell = Bell(live)
+    api.app.state.wake = bell  # type: ignore[attr-defined]
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE)
+    assert job.status_code == 202
+    assert bell.stored == [1]
+    assert api.post(f"{API}/jobs", json=JOB | {"sensors": []}, headers=ALICE).status_code == 422
+    assert bell.stored == [1]
+    finish(live, job.json()["id"])
+    url = f"{API}/jobs/{job.json()['id']}/recovery"
+    assert api.post(url, json={"years": [2026]}, headers=ALICE).status_code == 202
+    assert bell.stored == [1, 2]
+
+
+def test_a_job_that_nobody_would_do_is_stopped(live: Any, api: TestClient) -> None:
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
+    finish(live, job)
+    api.app.state.wake = Bell(live, works=False)  # type: ignore[attr-defined]
+    assert code(api.post(f"{API}/jobs", json=JOB, headers=ALICE)) == (503, "not_started")
+    answer = api.post(f"{API}/jobs/{job}/recovery", json={"years": [2026]}, headers=ALICE)
+    assert code(answer) == (503, "not_started")
+    with live.admin.connect() as db:
+        jobs = db.execute(text("SELECT status, finished_at IS NULL FROM jobs ORDER BY created_at"))
+        assert [tuple(j) for j in jobs] == [
+            ("succeeded", False),
+            ("cancelled", False),
+            ("cancelled", False),
+        ]
+        open_tasks = "SELECT count(*) FROM job_tiles WHERE status NOT IN ('done', 'cancelled')"
+        assert db.scalars(text(open_tasks)).one() == 0
+
+
 def test_a_finished_job_cannot_be_stopped(live: Any, api: TestClient) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, job)

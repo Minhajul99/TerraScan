@@ -21,6 +21,7 @@ from terrascan.api.jobs import (
     describe,
     lock_job_creation,
     ready_job,
+    wake_worker,
 )
 from terrascan.api.layers import GREENNESS, LegendEntry
 from terrascan.api.windows import today_utc
@@ -206,7 +207,9 @@ def start_recovery(
                 len(years),
                 len(known),
             )
-        return describe(db, job)
+        created = describe(db, job)
+    wake_worker(request, sessions, created.id, user)
+    return created
 
 
 @router.get("/jobs/{job_id}/recovery")

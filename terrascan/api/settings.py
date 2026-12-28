@@ -8,12 +8,12 @@ from pydantic_settings import SettingsConfigDict
 from sqlalchemy.engine import URL
 
 from terrascan.db.engine import parse_url
-from terrascan.worker.settings import StorageSettings
+from terrascan.worker.settings import WakeSettings
 
 LOCAL_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")  # the Vite dev server
 
 
-class ApiSettings(StorageSettings):
+class ApiSettings(WakeSettings):
     # hide_input: a validation error must not print a value, it could be a password.
     model_config = SettingsConfigDict(
         env_file=".env", extra="ignore", hide_input_in_errors=True, frozen=True
