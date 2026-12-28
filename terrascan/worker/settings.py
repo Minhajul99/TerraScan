@@ -8,6 +8,7 @@ from sqlalchemy.engine import URL
 
 from terrascan.db.engine import parse_url
 from terrascan.pipeline.storage import CONTAINER_URL
+from terrascan.wake import QUEUE_URL, WakeQueue
 
 
 class StorageSettings(BaseSettings):
@@ -27,7 +28,17 @@ class StorageSettings(BaseSettings):
         return self.storage_url or str(self.storage_dir.resolve())
 
 
-class WorkerSettings(StorageSettings):
+class WakeSettings(StorageSettings):
+    # Only in Azure, where the worker sleeps when there is nothing to do (ADR 0041).
+    wake_queue_url: str | None = Field(
+        default=None, pattern=f"^{QUEUE_URL}$", validation_alias="TERRASCAN_WAKE_QUEUE_URL"
+    )
+
+    def wake_queue(self) -> WakeQueue | None:
+        return WakeQueue(self.wake_queue_url) if self.wake_queue_url else None
+
+
+class WorkerSettings(WakeSettings):
     # The worker's own login, a member of terrascan_worker.
     database_url: SecretStr = Field(validation_alias="TERRASCAN_WORKER_DATABASE_URL")
     database_host: str | None = Field(default=None, validation_alias="TERRASCAN_DATABASE_HOST")
