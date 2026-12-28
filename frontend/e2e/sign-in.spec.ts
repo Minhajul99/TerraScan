@@ -393,7 +393,7 @@ for (const { width, height } of SCREENS) {
         return document.elementFromPoint(right - 4, top + height / 2) === link;
       }),
     );
-    expect(onTop).toEqual([true, true]);
+    expect(onTop).toEqual([true, true, true]);
     await page.screenshot({ path: info.outputPath("menu.png") });
     await header(page).getByRole("link", { name: "Your profile" }).click();
     await page.getByRole("button", { name: "Change password" }).click({ trial: true });

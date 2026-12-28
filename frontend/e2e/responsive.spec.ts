@@ -532,10 +532,24 @@ for (const { name, width, height } of SCREENS) {
 
     test("the credits", async ({ page }) => {
       await page.goto("/#credits");
-      await expect(page.getByRole("heading", { name: "Credits and privacy" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Credits", exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );
+    });
+
+    test("the privacy policy, without scripts", async ({ browser }, info) => {
+      const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height } });
+      const page = await plain.newPage();
+      const problems: string[] = [];
+      page.on("console", (message) => problems.push(message.text()));
+      await page.goto("http://127.0.0.1:5173/privacy");
+      await expect(page.getByRole("heading", { name: "Privacy policy" })).toBeVisible();
+      const mail = await boxOf(page.getByRole("link", { name: /@/ }).first());
+      expect(mail.x + mail.width).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath("privacy.png"), fullPage: true });
+      expect(problems).toEqual([]);
+      await plain.close();
     });
   });
 }

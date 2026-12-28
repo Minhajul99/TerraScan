@@ -149,7 +149,7 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
   await expect(page.getByRole("heading", { name: "Kingston corner" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Severity" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Credits and privacy" }).click();
-  await expect(page.getByRole("heading", { name: "Privacy", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Credits" }).click();
+  await expect(page.getByRole("heading", { name: "Credits", exact: true })).toBeVisible();
   expect(wrong).toEqual([]);
 });
