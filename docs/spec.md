@@ -570,9 +570,9 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 ### 15.8 Supply chain and build
 
 - Lock files are committed. Dependabot is on for pip, npm, Actions and Docker.
-- CI runs `pip-audit`, `npm audit --audit-level=high` and Trivy. High or critical findings fail the build unless waived in `docs/security/waivers.md` with an expiry date.
+- CI runs `pip-audit`, `npm audit --audit-level=high` and Trivy. High or critical findings fail the build unless waived in `docs/security/waivers.md` with an expiry date. In the images, only findings with a fixed version count (ADR 0040).
 - Actions are pinned to a commit SHA, with minimal `permissions:`.
-- Images use slim bases, run as non-root and have a read-only root filesystem where possible.
+- Images are built in CI and pushed to GHCR, where they are public (ADR 0040). They use slim bases, have no `pip`, run as non-root and have a read-only root filesystem where possible.
 
 ### 15.9 Not exposed
 
