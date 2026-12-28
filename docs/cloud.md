@@ -11,8 +11,8 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Identities, storage, Log Analytics, Static Web App | Created |
 | Budget alert | Created |
 | Database, its tables and the logins of the API and the worker | Created |
-| Models and region data in the cloud | Next |
-| Container Apps | After the images (T-8.2, T-8.3) |
+| Models, fires, buildings and roads | Loaded |
+| Images (T-8.2), then Container Apps (T-8.3) | Next |
 
 ## Identities
 
