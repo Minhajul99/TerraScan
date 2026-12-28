@@ -74,6 +74,8 @@ markers = [
   "integration: needs Docker Compose services (PostGIS)",
   "network: calls external services; never used in unit tests",
 ]
+# For example a query that joins a table twice by accident.
+filterwarnings = ["error::sqlalchemy.exc.SAWarning"]
 
 [tool.coverage.run]
 source = ["terrascan"]
