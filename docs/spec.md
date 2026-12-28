@@ -454,6 +454,7 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | POST | `/profile`, `/profile/picture` | Change or remove them |
 | POST | `/windows/suggest` | Default windows and season info for an area and fire start date. Checks the user's own windows instead when they are given. |
 | POST | `/jobs` | Start a severity job. Returns 202, or 200 if fully cached. |
+| GET | `/jobs` | The user's own severity jobs, the newest 100: status, rough outline, burned area, and the known fire with the same area |
 | GET | `/jobs/{id}` | Status, task counts, timings, newest image dates |
 | GET | `/jobs/{id}/events` | SSE progress |
 | POST | `/jobs/{id}/cancel` | Stop a job. It has no effect on a finished one (ADR 0032). |
