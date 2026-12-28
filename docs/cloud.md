@@ -14,7 +14,7 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | Models, fires, buildings and roads | Loaded |
 | Images on GHCR | Public |
 | Container Apps environment, the API and the explain service | Created |
-| Worker and the queue that wakes it | Created. Not yet tried with a real job. |
+| Worker and the queue that wakes it | Created, and tried with a real job on 2026-12-28 |
 
 ## Identities
 
