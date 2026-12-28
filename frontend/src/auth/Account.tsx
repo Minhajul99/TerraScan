@@ -65,7 +65,12 @@ function Menu({ named }: { named: boolean }) {
         </svg>
       </button>
       <div id="account-menu" className="account-menu" hidden={!open}>
-        {named && <a href="#profile">Your profile</a>}
+        {named && (
+          <>
+            <a href="#maps">My maps</a>
+            <a href="#profile">Your profile</a>
+          </>
+        )}
         <button type="button" onClick={signOut}>
           Sign out
         </button>

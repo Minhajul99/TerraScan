@@ -20,6 +20,11 @@ export function day(iso: string): string {
   return dates.format(new Date(`${iso}T00:00:00Z`));
 }
 
+/** The day of a moment, where the user is. */
+export function dayOf(moment: string): string {
+  return new Intl.DateTimeFormat("en-CA", { dateStyle: "medium" }).format(new Date(moment));
+}
+
 /** "Aug 24 to Sep 23, 2024", with both years when they differ. */
 export function range(start: string, end: string): string {
   const first = day(start);
@@ -27,7 +32,7 @@ export function range(start: string, end: string): string {
   return `${sameYear ? first.replace(/, \d+$/, "") : first} to ${day(end)}`;
 }
 
-export function fireName(fire: FireProperties): string {
+export function fireName(fire: Pick<FireProperties, "name" | "source_id">): string {
   return fire.name ?? `Fire ${fire.source_id}`;
 }
 

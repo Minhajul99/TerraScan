@@ -5,6 +5,7 @@ export type Route =
   | { page: "home" }
   | { page: "credits" }
   | { page: "profile" }
+  | { page: "maps" }
   | { page: "job"; id: string; title: string };
 
 const JOB = /^#job=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
@@ -12,6 +13,7 @@ const HOME: Route = { page: "home" };
 const PAGES: Record<string, Route> = {
   "#credits": { page: "credits" },
   "#profile": { page: "profile" },
+  "#maps": { page: "maps" },
 };
 export const UNNAMED = "Your burn map";
 

@@ -82,6 +82,30 @@ export interface Job {
   disclaimer: string;
 }
 
+/** One row of the user's own maps. */
+export interface MapSummary {
+  id: string;
+  status: string;
+  /** The known fire with the same area. */
+  fire: Pick<FireProperties, "name" | "source_id"> | null;
+  /** A rough one, only to look at. */
+  outline: Outline;
+  fire_start: string;
+  /** With the time, as "2025-12-26T15:00:00Z". */
+  created_at: string;
+  burned_km2: number | null;
+  tiles_total: number;
+  tiles_done: number;
+  tiles_failed: number;
+}
+
+export interface MapList {
+  maps: MapSummary[];
+  /** There are older ones. */
+  truncated: boolean;
+  disclaimer: string;
+}
+
 export interface LegendEntry {
   value: number;
   label: string;

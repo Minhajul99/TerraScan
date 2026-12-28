@@ -1,6 +1,7 @@
 import { useRef } from "react";
 
 import { Account } from "./auth/Account";
+import { useSession } from "./auth/session";
 import { HowItWorks } from "./HowItWorks";
 
 const STEPS = ["Choose a fire", "Check the dates", "Read the map"];
@@ -10,6 +11,7 @@ export type StepNumber = 1 | 2 | 3;
 /** The name, where the user is, help and the account. A visitor is at no step. */
 export function Header({ step }: { step: StepNumber | null }) {
   const help = useRef<HTMLDialogElement>(null);
+  const { state } = useSession();
   return (
     <header className="header">
       <h1>
@@ -31,6 +33,11 @@ export function Header({ step }: { step: StepNumber | null }) {
             </li>
           ))}
         </ol>
+      )}
+      {(state === "in" || state === "off") && (
+        <a href="#maps" className="to-maps">
+          My maps
+        </a>
       )}
       <button
         type="button"

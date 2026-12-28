@@ -59,6 +59,7 @@ test("a visitor can make an account or sign in", async () => {
 test("the header has a sign-in too", async () => {
   const identity = await open(null);
   const header = within(screen.getByRole("banner"));
+  expect(header.queryByRole("link", { name: "My maps" })).not.toBeInTheDocument();
   fireEvent.click(header.getByRole("button", { name: "Sign in" }));
   expect(identity.asked).toEqual(["sign-in"]);
 });

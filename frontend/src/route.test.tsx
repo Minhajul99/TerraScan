@@ -24,6 +24,7 @@ test.each([
   [`#job=${ID}`, { page: "job", id: ID, title: UNNAMED }],
   ["#credits", { page: "credits" }],
   ["#profile", { page: "profile" }],
+  ["#maps", { page: "maps" }],
   ["#job=../../fires", { page: "home" }],
   [`#job=${ID}/assets`, { page: "home" }],
   ["#", { page: "home" }],
