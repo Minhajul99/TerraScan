@@ -52,3 +52,4 @@ Rules:
 | [0040](0040-images-on-ghcr.md) | Public images on GHCR, scanned before the push | Proposed |
 | [0041](0041-wake-the-worker-with-a-queue.md) | A note in a storage queue wakes the worker | Proposed |
 | [0042](0042-deploy-from-github.md) | GitHub deploys main to Azure, without a password | Proposed |
+| [0043](0043-deleting-an-account.md) | Deleting an account | Proposed |
