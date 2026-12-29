@@ -1097,7 +1097,7 @@ def left_over(live: Any) -> dict[str, int]:
 
 def test_deleting_an_account_leaves_nothing(live: Any, api: TestClient) -> None:
     api.post(f"{API}/areas", json={"name": "Mine", "geometry": AREA}, headers=ALICE)
-    api.post(f"{API}/profile", json={"birthday": None, "phone": "709 555 0100"}, headers=ALICE)
+    api.post(f"{API}/profile", json=NO_DETAILS | {"phone": "709 555 0100"}, headers=ALICE)
     done = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()["id"]
     finish(live, done)
     recovery = api.post(
@@ -1127,7 +1127,7 @@ def test_deleting_an_account_leaves_nothing(live: Any, api: TestClient) -> None:
 def test_deleting_an_account_changes_nothing_of_others(live: Any, api: TestClient) -> None:
     job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
     finish(live, job["id"])
-    api.post(f"{API}/profile", json={"birthday": None, "phone": "709 555 0100"}, headers=ALICE)
+    api.post(f"{API}/profile", json=NO_DETAILS | {"phone": "709 555 0100"}, headers=ALICE)
     before = left_over(live)
     assert api.post(f"{API}/account/delete", headers=BOB).status_code == 204
     assert left_over(live) == before
@@ -1161,8 +1161,15 @@ def test_deleting_an_account_does_not_reset_the_limit_for_all(
 # The profile (ADR 0037)
 
 JPEG = b"\xff\xd8\xff\xe0 a small picture \xff\xd9"
-EMPTY = {"birthday": None, "phone": None, "picture": None}
-DETAILS = {"birthday": "1990-08-03", "phone": "+1 (709) 555-0100"}
+NO_DETAILS = {"birthday": None, "phone": None, "city": None, "state": None, "country": None}
+EMPTY = NO_DETAILS | {"picture": None}
+DETAILS = {
+    "birthday": "1990-08-03",
+    "phone": "+1 (709) 555-0100",
+    "city": "St. John's",
+    "state": "Terre-Neuve-et-Labrador",
+    "country": "Côte d'Ivoire",
+}
 
 
 def as_text(jpeg: bytes) -> str:
@@ -1184,21 +1191,21 @@ def test_a_profile_is_empty_until_the_user_adds_something(api: TestClient) -> No
 def test_everything_in_a_profile_can_be_removed(live: Any, api: TestClient) -> None:
     api.post(f"{API}/profile", json=DETAILS, headers=ALICE)
     api.post(f"{API}/profile/picture", json={"jpeg": as_text(JPEG)}, headers=ALICE)
-    api.post(f"{API}/profile", json={"birthday": None, "phone": None}, headers=ALICE)
+    api.post(f"{API}/profile", json=NO_DETAILS, headers=ALICE)
     assert api.post(f"{API}/profile/picture", json={"jpeg": None}, headers=ALICE).json() == EMPTY
     with live.admin.begin() as db:
-        kept = db.execute(text("SELECT birthday, phone, picture FROM user_details")).one()
-    assert tuple(kept) == (None, None, None)
+        kept = db.execute(text("SELECT * FROM user_details")).one()._asdict()
+    assert {name for name, value in kept.items() if value is not None} == {"user_id"}
 
 
 def test_nobody_else_sees_or_changes_a_profile(api: TestClient) -> None:
     api.post(f"{API}/profile", json=DETAILS, headers=ALICE)
     api.post(f"{API}/profile/picture", json={"jpeg": as_text(JPEG)}, headers=ALICE)
     assert api.get(f"{API}/profile", headers=BOB).json() == EMPTY
-    api.post(f"{API}/profile", json={"birthday": None, "phone": "12345"}, headers=BOB)
+    api.post(f"{API}/profile", json=NO_DETAILS | {"phone": "12345"}, headers=BOB)
     api.post(f"{API}/profile/picture", json={"jpeg": None}, headers=BOB)
     hers = api.get(f"{API}/profile", headers=ALICE).json()
-    assert hers["phone"] == DETAILS["phone"]
+    assert (hers["phone"], hers["city"]) == (DETAILS["phone"], DETAILS["city"])
     assert hers["picture"] is not None
     for method, path in (("GET", ""), ("POST", ""), ("POST", "/picture")):
         assert code(api.request(method, f"{API}/profile{path}")) == (401, "unauthorised")
@@ -1214,6 +1221,9 @@ def test_nobody_else_sees_or_changes_a_profile(api: TestClient) -> None:
         {"phone": "+ () ()"},
         {"phone": "1" * 26},
         {"phone": "<b>12345</b>"},
+        {"city": "x" * 129},
+        {"state": "New\x00foundland"},
+        {"country": "Can\nada"},
         {"user_id": "somebody"},
     ],
 )
