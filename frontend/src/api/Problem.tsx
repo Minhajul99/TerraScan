@@ -10,6 +10,7 @@ const TEMPORARY = new Set([
   "not_ready",
   "sign_in_unavailable",
   "no_profile", // a new account can need a moment at Microsoft
+  "signed_out",
   "no_model",
   "not_started",
   "no_explain",
