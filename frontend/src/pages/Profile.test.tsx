@@ -11,14 +11,14 @@ import { Profile } from "./Profile";
 jest.mock("../auth/profile", () => ({
   ...jest.requireActual<typeof profiles>("../auth/profile"),
   loadProfile: jest.fn(),
-  saveAccount: jest.fn(),
+  saveNames: jest.fn(),
   clearAccount: jest.fn(),
 }));
 jest.mock("../api/details");
 jest.mock("../picture");
 
 const load = jest.mocked(profiles.loadProfile);
-const saveAccount = jest.mocked(profiles.saveAccount);
+const saveNames = jest.mocked(profiles.saveNames);
 const clearAccount = jest.mocked(profiles.clearAccount);
 const deleteAccount = jest.mocked(details.deleteAccount);
 const loadExtras = jest.mocked(details.loadExtras);
@@ -29,21 +29,20 @@ const smallPicture = jest.mocked(pictures.smallPicture);
 const ANNA = {
   firstName: "Anna",
   lastName: "Smith",
-  city: "St. John's",
-  state: "",
-  country: "Canada",
   email: "anna@example.com",
   password: true,
   google: false,
 };
-const NOTHING = { birthday: null, phone: null, picture: null };
+const NOWHERE = { city: null, state: null, country: null };
+const NOTHING = { birthday: null, phone: null, ...NOWHERE, picture: null };
+const HOME = { city: "St. John's", state: null, country: "Canada" };
 const PHOTO = "data:image/jpeg;base64,/9j/";
 let identity: FakeIdentity;
 
 beforeEach(async () => {
   window.sessionStorage.clear();
   load.mockReset().mockResolvedValue(ANNA);
-  saveAccount.mockReset().mockResolvedValue(undefined);
+  saveNames.mockReset().mockResolvedValue(undefined);
   clearAccount.mockReset().mockResolvedValue(undefined);
   deleteAccount.mockReset().mockResolvedValue(undefined);
   loadExtras.mockReset().mockResolvedValue(NOTHING);
@@ -68,7 +67,7 @@ const edit = async () =>
 const shown = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 
 test("shows the details as text, and fields only to edit them", async () => {
-  loadExtras.mockResolvedValue({ ...NOTHING, birthday: "1990-08-03" });
+  loadExtras.mockResolvedValue({ ...NOTHING, ...HOME, birthday: "1990-08-03" });
   render(<Profile />);
   expect(await screen.findByText("Anna Smith")).toBeInTheDocument();
   expect(shown("City")).toHaveTextContent("St. John's");
@@ -82,7 +81,7 @@ test("shows the details as text, and fields only to edit them", async () => {
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Edit details" })).toHaveFocus();
   expect(shown("First name")).toHaveTextContent("Anna");
-  expect(saveAccount).not.toHaveBeenCalled();
+  expect(saveNames).not.toHaveBeenCalled();
 });
 
 test("only the names are needed", async () => {
@@ -99,6 +98,7 @@ test("only the names are needed", async () => {
 });
 
 test("saves the changes, says so, and shows them", async () => {
+  loadExtras.mockResolvedValue({ ...NOTHING, ...HOME });
   render(<Profile />);
   await edit();
   type("First name", " Bea ");
@@ -110,26 +110,28 @@ test("saves the changes, says so, and shows them", async () => {
   expect(screen.getByText("BS")).toBeInTheDocument();
   expect(shown("City")).toHaveTextContent("Not added");
   expect(shown("Phone number")).toHaveTextContent("709 555 0100");
-  expect(saveAccount.mock.calls[0]?.[0]).toMatchObject({ firstName: "Bea", city: "" });
-  expect(saveDetails).toHaveBeenCalledWith({ birthday: null, phone: "709 555 0100" });
+  expect(saveNames.mock.calls[0]?.[0]).toMatchObject({ firstName: "Bea", lastName: "Smith" });
+  const phone = "709 555 0100";
+  expect(saveDetails).toHaveBeenCalledWith({ birthday: null, ...HOME, phone, city: null });
 });
 
 test("sends each part only when it was changed", async () => {
   render(<Profile />);
   await edit();
-  type(/^Birthday/, "1990-08-03");
-  press("Save changes");
-  await screen.findByText("Saved.");
-  expect(saveAccount).not.toHaveBeenCalled();
-  await edit();
   type(/^Country/, "Norway");
   press("Save changes");
   await screen.findByText("Saved.");
+  expect(saveNames).not.toHaveBeenCalled();
+  await edit();
+  type("Last name", "Berg");
+  press("Save changes");
+  await screen.findByText("Saved.");
+  expect(saveNames).toHaveBeenCalledTimes(1);
   expect(saveDetails).toHaveBeenCalledTimes(1);
 });
 
 test("keeps what was typed when saving fails", async () => {
-  saveAccount.mockRejectedValue(new ApiError("no_profile", "That did not work."));
+  saveNames.mockRejectedValue(new ApiError("no_profile", "That did not work."));
   render(<Profile />);
   await edit();
   type("First name", "Ann");
@@ -248,4 +250,13 @@ test("signs out from here too", async () => {
   await screen.findByText("Anna Smith");
   press("Sign out");
   expect(identity.asked).toEqual(["sign-out"]);
+});
+
+test("gives Microsoft time for an account that is only seconds old", async () => {
+  render(<Profile />);
+  await screen.findByText("Anna Smith");
+  expect(load).toHaveBeenCalledWith(profiles.NEW_ACCOUNT_WAITS_MS);
+  const longest = profiles.NEW_ACCOUNT_WAITS_MS.reduce((sum, wait) => sum + wait, 0);
+  expect(longest).toBeGreaterThanOrEqual(13_000); // seen with a real account, plus a little
+  expect(longest).toBeLessThanOrEqual(20_000);
 });
