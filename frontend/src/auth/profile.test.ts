@@ -3,16 +3,13 @@ import {
   loadProfile,
   nameIsMissing,
   resetProfile,
-  saveAccount,
+  saveNames,
   setProfileSource,
 } from "./profile";
 
 const ME = {
   givenName: "Anna",
   surname: "Smith",
-  city: "St. John's",
-  state: null,
-  country: "Canada",
   mail: null,
   identities: [
     { signInType: "userPrincipalName", issuer: "x.onmicrosoft.com", issuerAssignedId: "1@x.onmicrosoft.com" },
@@ -44,9 +41,6 @@ test("reads the names, the email address and the way to sign in", async () => {
   expect(await loadProfile()).toEqual({
     firstName: "Anna",
     lastName: "Smith",
-    city: "St. John's",
-    state: "",
-    country: "Canada",
     email: "anna@example.com",
     password: true,
     google: false,
@@ -70,8 +64,7 @@ test("asks once, and remembers what was saved", async () => {
   await loadProfile();
   expect(asked).toHaveBeenCalledTimes(1);
   const saved = microsoft(204);
-  const where = { city: " ", state: "NL", country: "Canada" };
-  await saveAccount({ firstName: " Ann ", lastName: "Smith-Jones", ...where });
+  await saveNames({ firstName: " Ann ", lastName: "Smith-Jones" });
   const [url, options] = saved.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://graph.microsoft.com/v1.0/me");
   expect(options.method).toBe("PATCH");
@@ -79,10 +72,7 @@ test("asks once, and remembers what was saved", async () => {
     givenName: "Ann",
     surname: "Smith-Jones",
     displayName: "Ann Smith-Jones",
-    city: null, // removed
-    state: "NL",
-    country: "Canada",
-  });
+  }); // Microsoft refuses all of it when it has another city, state or country
   expect(await loadProfile()).toMatchObject({ firstName: "Ann", lastName: "Smith-Jones" });
 });
 
@@ -97,9 +87,6 @@ test("empties a deleted account, and marks it for the owner", async () => {
     givenName: null,
     surname: null,
     displayName: "Deleted account",
-    city: null,
-    state: null,
-    country: null,
   });
   const asked = microsoft(200, {});
   await loadProfile(); // nothing is remembered
@@ -111,9 +98,6 @@ test("an answer without the fields is an empty profile, not a crash", async () =
   expect(await loadProfile()).toEqual({
     firstName: "",
     lastName: "",
-    city: "",
-    state: "",
-    country: "",
     email: null,
     password: false,
     google: false,
@@ -137,6 +121,40 @@ test.each(["unknown", "anna@gmail.com", "", "Deleted account"])("does not take %
   expect(await loadProfile()).toMatchObject({ firstName: "", lastName: "" });
 });
 
+test("both names become the display name when Microsoft has none", async () => {
+  const asked = microsoft(200, { ...ME, displayName: "unknown" });
+  expect(await loadProfile()).toMatchObject({ firstName: "Anna", lastName: "Smith" });
+  await Promise.resolve(); // the change is sent without waiting for it
+  expect(asked).toHaveBeenCalledTimes(2);
+  const [url, options] = asked.mock.calls[1] as unknown as [string, RequestInit];
+  expect(url).toBe("https://graph.microsoft.com/v1.0/me");
+  expect(options.method).toBe("PATCH");
+  expect(JSON.parse(options.body as string)).toEqual({ displayName: "Anna Smith" });
+});
+
+test.each([
+  { ...ME, displayName: "Anna Smith" },
+  { givenName: null, surname: null, displayName: "unknown" },
+  { givenName: "Anna", surname: null, displayName: "unknown" },
+])("leaves the display name alone in %j", async (me) => {
+  const asked = microsoft(200, me);
+  await loadProfile();
+  await Promise.resolve();
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
+test("the profile opens when Microsoft refuses the display name", async () => {
+  const asked = jest.fn((_url: string, options: RequestInit) => {
+    const ok = options.method !== "PATCH";
+    const me = { ...ME, displayName: "unknown" };
+    return Promise.resolve({ ok, status: ok ? 200 : 403, json: () => Promise.resolve(me) });
+  });
+  global.fetch = asked as unknown as typeof fetch;
+  expect(await loadProfile()).toMatchObject({ firstName: "Anna" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asked).toHaveBeenCalledTimes(2);
+});
+
 test("the reason for a refusal is a code in the console, and not on the page", async () => {
   const data = { error: { code: "Authorization_RequestDenied", message: "about anna@example.com" } };
   microsoft(403, data);
@@ -150,6 +168,36 @@ test("says when Microsoft refuses, or the user has to sign in again", async () =
   await expect(loadProfile()).rejects.toMatchObject({ code: "no_profile" });
   setProfileSource(() => Promise.resolve(null));
   const asked = microsoft(200, ME);
-  await expect(loadProfile()).rejects.toMatchObject({ code: "no_profile" });
+  await expect(loadProfile()).rejects.toMatchObject({ code: "signed_out" });
   expect(asked).not.toHaveBeenCalled();
+});
+
+test("waits for Microsoft when the account is only seconds old", async () => {
+  jest.useFakeTimers();
+  try {
+    const answers = [{ status: 404 }, { status: 404 }, { status: 200 }];
+    const asked = jest.fn(() => {
+      const { status } = answers.shift() ?? { status: 500 };
+      return Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(ME) });
+    });
+    global.fetch = asked as unknown as typeof fetch;
+    const profile = loadProfile([1000, 2000, 4000]);
+    await jest.advanceTimersByTimeAsync(999);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(2001);
+    await expect(profile).resolves.toMatchObject({ firstName: "Anna" });
+    expect(asked).toHaveBeenCalledTimes(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("does not wait for ever, and not at all when the sign-in has ended", async () => {
+  const asked = microsoft(404);
+  await expect(loadProfile([1, 1])).rejects.toMatchObject({ code: "no_profile" });
+  expect(asked).toHaveBeenCalledTimes(3);
+  const token = jest.fn(() => Promise.resolve(null));
+  setProfileSource(token);
+  await expect(loadProfile([1, 1])).rejects.toMatchObject({ code: "signed_out" });
+  expect(token).toHaveBeenCalledTimes(1);
 });
