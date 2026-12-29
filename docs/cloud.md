@@ -163,7 +163,9 @@ Look for them at least every 30 days ([ADR 0043](adr/0043-deleting-an-account.md
 
 ## Cost
 
-- A budget of 10 CAD per month sends an email at 50%, 80% and 100%. It does not stop anything.
-- The free account ends after 30 days. The services go on only after a move to pay-as-you-go.
+- A budget of 5 CAD per month sends an email at 50%, 80% and 100%. It does not stop anything.
+- The free account ends 30 days after signing up, around 2027-01-26. The portal shows the exact day. Then Azure turns everything off, unless the owner has moved to pay-as-you-go before: Subscriptions > the subscription > Upgrade.
+- Until that move, the spending limit prevents every bill. Pay-as-you-go has no spending limit, so only the limits of the app hold the cost down: 20 maps per day for all users together, and one copy of each app.
 - The database (B1ms, 32 GB) is free until 12 months after the account was created. After that its CPU alone costs about 19 CAD per month, which is more than the budget.
-- One map kept the worker awake for 7 minutes. The free CPU limit is enough for about 210 such maps per month.
+- One map kept the worker awake for 7 minutes. The free CPU limit is enough for about 210 such maps per month. With 20 maps on every day it lasts for about 11 days, and then the worker costs money. The owner accepted this on 2026-12-29 (gate G5).
+- From 2026-12-27 to 2026-12-29 everything together cost less than 0.01 CAD, and used about 9% of the free CPU limit, mostly for tests and deployments.
