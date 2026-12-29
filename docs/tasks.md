@@ -157,12 +157,12 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: all of them exist, with their settings in `docs/cloud.md`. The database has its tables and data.
 - [x] **T-8.2** Images built in CI, scanned and pushed to GHCR (ADR 0040). (`docker` is already in `.github/dependabot.yml`.)
   Done: the job `images` in `ci.yml` has pushed both images. They are public, and can be downloaded without signing in.
-- [ ] **T-8.3** Container Apps: api, worker (sleeps without work, max 1, ADR 0041), explain (internal). The API can only read Blob, the worker can also write.
-  Done: the environment, the API, the explain service and the worker. A real job woke the worker, which made the map and went to sleep again. Open: one "Reasons" picture made in Azure.
+- [x] **T-8.3** Container Apps: api, worker (sleeps without work, max 1, ADR 0041), explain (internal). The API can only read Blob, the worker can also write.
+  Done: the environment, the API, the explain service and the worker. A real job woke the worker, which made the map and went to sleep again. On 2026-12-29 the website showed two "Reasons" pictures made in Azure. The first took 39 s, because the explain service was asleep, and the API waits at most 60 s. The next took 1 s.
 - [x] **T-8.4** Entra External ID setup and JWT config. In the web app: sign up, sign in and out, and a page for visitors (ADR 0034).
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
-- [ ] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
-  Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. The worker has read and written files and the database in Azure with its identity. Open: the same check for the files that the API and the explain service read (T-8.3).
+- [x] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
+  Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. In Azure, the worker has read and written files and the database with its identity, the API has read map tiles, and the explain service has read the weights and the images.
 - [x] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main`, after the tests (ADR 0042). The model gate in the CI waits for T-2.6.
   Done: the first deployment, on 2026-12-28, changed the three apps and the website. The website opens the real sign-in page.
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
@@ -174,7 +174,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: the web app, the API and the worker, tested with a stand-in for Microsoft, and with real test accounts on the local app and on the website (ADR 0043). On the website the account had a map, and its files were gone from Azure within a minute. The owner deletes the sign-in by hand.
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
   Done: the policy at `/privacy`, open without an account (ADR 0044). Open: the settings of the Google app in `docs/cloud.md`, and its check.
-- [x] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). The API draws the tiles itself, and TiTiler is removed (ADR 0038). Not yet tried in Azure.
+- [x] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). The API draws the tiles itself, and TiTiler is removed (ADR 0038). Tried in Azure on 2026-12-29.
 - [ ] **T-8.13** Profile page, with first and last name for every new account, and optional details and a picture (ADR 0036, ADR 0037).
   Done: the web app and the API, tested with a stand-in for Microsoft. With a real account: the names, a profile that is seconds old, and deleting. The city, state and country moved to our database, also in Azure. On the website, a new account got its name, and a city could be added and removed. Open: take these three off the sign-up page, and empty them at Microsoft for the users who have them.
 
@@ -184,6 +184,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-9.2** Time-to-first-estimate table for all NL test fires, radar vs optical.
 - [ ] **T-9.3** Recovery results for 2+ NL fires.
 - [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
+  Seen in Azure on 2026-12-29: a repeat request took 47 s until the map was there, because the worker was asleep. The target is 2 s. Decide whether the target counts only for a worker that is awake.
 - [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
 - [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
   Done: all four run in `ci.yml`, and pass.
