@@ -1,21 +1,16 @@
 import { ApiError } from "../api/client";
 
 /**
- * The name of the user, and where they live. They are only at Microsoft: this page reads and
- * changes them there, and our API never gets them (ADR 0036).
+ * The name of the user. It is only at Microsoft: this page reads and changes it there, and our
+ * API never gets it (ADR 0036). Microsoft refuses changes to the city, state and country, so
+ * these are with the other details in our database (ADR 0037).
  */
 export interface Names {
   firstName: string;
   lastName: string;
 }
 
-export interface Account extends Names {
-  city: string;
-  state: string;
-  country: string;
-}
-
-export interface Profile extends Account {
+export interface Profile extends Names {
   email: string | null;
   /** The ways to sign in that this account has. Both false when Microsoft does not say. */
   password: boolean;
@@ -23,18 +18,20 @@ export interface Profile extends Account {
 }
 
 const ME = "https://graph.microsoft.com/v1.0/me";
-const FIELDS = "givenName,surname,displayName,city,state,country,mail,identities";
+const FIELDS = "givenName,surname,displayName,mail,identities";
 const NO_ANSWER = "Your profile cannot be reached. Check your connection and try again.";
 export const LONGEST_NAME = 64; // at Microsoft
 /** The owner looks for this name, to delete the sign-in at Microsoft too (docs/cloud.md). */
 const DELETED = "Deleted account";
-const NO_NAMES = new Set(["unknown", DELETED]);
+/** What Microsoft writes when its sign-up page does not ask for a display name. */
+const UNKNOWN = "unknown";
+const NO_NAMES = new Set([UNKNOWN, DELETED]);
 
 /** The reason is a code of Microsoft. It is only for a developer, in the console of the browser. */
-export function refused(reason: string): ApiError {
+export function refused(reason: string, code = "no_profile"): ApiError {
   console.warn(`The profile was refused: ${reason}`);
   return new ApiError(
-    "no_profile",
+    code,
     "That did not work. Try again, or sign out and sign in again.",
   );
 }
@@ -53,7 +50,7 @@ async function ask(url: string, change?: object): Promise<Response> {
   let answer: Response;
   try {
     const token = await getToken();
-    if (token === null) throw refused("signed out");
+    if (token === null) throw refused("signed out", "signed_out");
     const Authorization = `Bearer ${token}`;
     answer = await fetch(
       url,
@@ -101,9 +98,6 @@ function read(me: Record<string, unknown>): Profile {
   const local = ways.find((way) => way.signInType === "emailAddress");
   return {
     ...namesOf(me),
-    city: text(me.city),
-    state: text(me.state),
-    country: text(me.country),
     email: text(local?.issuerAssignedId) || text(me.mail) || null,
     password: local !== undefined,
     // google.com, accounts.google.com or https://accounts.google.com
@@ -111,32 +105,50 @@ function read(me: Record<string, unknown>): Profile {
   };
 }
 
-export async function loadProfile(): Promise<Profile> {
+/** Microsoft refuses the profile of an account that is only seconds old. */
+export const NEW_ACCOUNT_WAITS_MS = [1000, 2000, 4000, 8000];
+
+/** After a refusal it asks again after each of these waits. */
+export async function loadProfile(waits: readonly number[] = []): Promise<Profile> {
   if (known) return known;
-  const answer = await ask(`${ME}?$select=${FIELDS}`);
-  known = read((await answer.json()) as Record<string, unknown>);
-  return known;
+  try {
+    const answer = await ask(`${ME}?$select=${FIELDS}`);
+    const me = (await answer.json()) as Record<string, unknown>;
+    known = read(me);
+    if (text(me.displayName) === UNKNOWN && !nameIsMissing(known)) void nameInEntra(known);
+    return known;
+  } catch (error) {
+    const [wait, ...later] = waits;
+    const tooEarly = error instanceof ApiError && error.code === "no_profile";
+    if (wait === undefined || !tooEarly) throw error;
+    await new Promise((resolve) => window.setTimeout(resolve, wait));
+    return loadProfile(later);
+  }
 }
 
-export async function saveAccount(account: Account): Promise<void> {
-  const [firstName, lastName] = [account.firstName.trim(), account.lastName.trim()];
-  const [city, state, country] = [account.city.trim(), account.state.trim(), account.country.trim()];
+/** Both names are the display name, which the owner sees in the list of users. */
+async function nameInEntra({ firstName, lastName }: Names): Promise<void> {
+  try {
+    await ask(ME, { displayName: `${firstName} ${lastName}` });
+  } catch {
+    // Only the owner sees it, and the next sign-in tries again.
+  }
+}
+
+export async function saveNames(names: Names): Promise<void> {
+  const [firstName, lastName] = [names.firstName.trim(), names.lastName.trim()];
   await ask(ME, {
     givenName: firstName,
     surname: lastName,
     displayName: `${firstName} ${lastName}`,
-    city: city || null, // null removes it
-    state: state || null,
-    country: country || null,
   });
   // Microsoft can give the old values for some seconds more.
-  if (known) known = { ...known, firstName, lastName, city, state, country };
+  if (known) known = { ...known, firstName, lastName };
 }
 
-/** Users cannot delete their sign-in at Microsoft, but they can empty it (ADR 0043). */
+/** Users cannot delete their sign-in at Microsoft, but they can empty their name (ADR 0043). */
 export async function clearAccount(): Promise<void> {
-  const nothing = { givenName: null, surname: null, city: null, state: null, country: null };
-  await ask(ME, { ...nothing, displayName: DELETED });
+  await ask(ME, { givenName: null, surname: null, displayName: DELETED });
   known = null;
 }
 
