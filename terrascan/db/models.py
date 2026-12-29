@@ -109,6 +109,9 @@ class UserDetails(Base):
         CheckConstraint("birthday >= '1900-01-01'", name="ck_user_details_birthday"),
         CheckConstraint("length(phone) BETWEEN 5 AND 25", name="ck_user_details_phone"),
         CheckConstraint("length(picture) <= 100000", name="ck_user_details_picture"),
+        CheckConstraint("length(city) BETWEEN 1 AND 128", name="ck_user_details_city"),
+        CheckConstraint("length(state) BETWEEN 1 AND 128", name="ck_user_details_state"),
+        CheckConstraint("length(country) BETWEEN 1 AND 128", name="ck_user_details_country"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -117,6 +120,9 @@ class UserDetails(Base):
     birthday: Mapped[date | None]
     phone: Mapped[str | None]
     picture: Mapped[bytes | None]  # a small JPEG
+    city: Mapped[str | None]
+    state: Mapped[str | None]  # or province
+    country: Mapped[str | None]
 
 
 class Area(Base):
