@@ -9,12 +9,12 @@
 
 The owner wants users to be able to add a picture, birthday, phone number, city, province or state, and country to their profile. All of it has to be optional. The profile page must not explain where data is kept, and must not use technical terms.
 
-Microsoft lets a user change their own city, state and country, but not a birthday or phone number ([list](https://learn.microsoft.com/en-us/graph/api/resources/users?view=graph-rest-1.0)). It does not document pictures for this kind of account.
+Microsoft does not let a user change a birthday or phone number ([list](https://learn.microsoft.com/en-us/graph/api/resources/users?view=graph-rest-1.0)). The same list allows the city, state and country, so they were kept at Microsoft at first. A test with a real account on 2026-12-28 showed something else: every change to these three was refused (403), and with it the names in the same request. Nobody with a city could delete their account. Microsoft does not document pictures for this kind of account.
 
 ## Decision
 
-- City, state and country are kept at Microsoft, with the names (ADR 0036).
-- Picture, birthday and phone number are kept in our database, in the table `user_details`. A user has a row only after they saved something there.
+- Only the names and the email address are kept at Microsoft (ADR 0036). The web app sends it nothing else.
+- Picture, birthday, phone number, city, state and country are kept in our database, in the table `user_details`. A user has a row only after they saved something there.
 - Only the first and last name are needed. Everything else can be left empty, changed and removed.
 - `GET /profile` gives these details to the user they belong to. `POST /profile` and `POST /profile/picture` change them. The paths have no id, so nobody can ask for somebody else.
 - The worker has no right to read the table. Details are never in the results of a job.
@@ -26,12 +26,14 @@ Microsoft lets a user change their own city, state and country, but not a birthd
 
 ## Alternatives considered
 
-- **Everything at Microsoft:** no personal data on our side. Not possible for the birthday and phone number.
+- **Everything at Microsoft:** no personal data on our side. Not possible: users could not change them.
+- **City, state and country at Microsoft, only to read:** less to keep. Rejected: nobody could correct or remove them.
 - **The picture in Blob storage:** usual for large files. Rejected: these are small, and one row per user is easier to protect and delete.
 - **Opening the picture on the server to check it:** finds broken files. Rejected: reading files from strangers is a risk, and only their owner sees them.
 
 ## Consequences
 
+- Microsoft's sign-up page must not ask for the city, state and country. What it asked for before stays there, unseen by the app, until the owner removes it.
 - Our database now has personal data. Backups have it too.
 - "Delete my account" (T-8.10) has to remove it. Deleting the row in `users` does that.
 - The privacy policy (T-8.11) has to name these details and what they are for.
