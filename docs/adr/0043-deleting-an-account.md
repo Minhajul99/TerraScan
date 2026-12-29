@@ -9,12 +9,12 @@
 
 Users must be able to delete their account before the app is public (ADR 0034). What belongs to a user is in three places: our database, the files of their maps, and the sign-in at Microsoft.
 
-The API faces the internet and may only read files (ADR 0035). At Microsoft, [only an administrator can delete a user](https://learn.microsoft.com/en-us/graph/api/user-delete?view=graph-rest-1.0&tabs=http). A user can still change their own name, city, state and country.
+The API faces the internet and may only read files (ADR 0035). At Microsoft, [only an administrator can delete a user](https://learn.microsoft.com/en-us/graph/api/user-delete?view=graph-rest-1.0&tabs=http). A user can still change their own name.
 
 ## Decision
 
 - The profile page has "Delete account". The user has to tick that it cannot be undone.
-- **Microsoft first.** The web app empties the name, city, state and country, and calls the user "Deleted account". When this fails, nothing is deleted and the user can try again.
+- **Microsoft first.** The web app empties the name, and calls the user "Deleted account". When this fails, nothing is deleted and the user can try again.
 - **Then our database.** `POST /account/delete` deletes the row in `users`, in one transaction. The foreign keys delete the details, areas, jobs and results. Running jobs are stopped first. The path has no id, so nobody can delete the account of somebody else.
 - **Then the files.** The API writes the ids of the jobs into the table `removed_jobs` and wakes the worker. The worker removes the files, after a job that still runs has stopped. A row says nothing about the user. It stays for a day, so that deleting an account does not reset the daily limit of all users together.
 - **The sign-in by hand.** The owner looks for the name "Deleted account" in Entra and deletes these users within 30 days. Somebody who signs in again before that is asked for a name, and is no longer in that list.
