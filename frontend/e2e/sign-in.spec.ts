@@ -41,8 +41,10 @@ interface Service {
   me: Record<string, unknown>;
   /** How often our API was asked to delete the account. */
   deleted: number;
+  /** How often Microsoft still refuses the profile of a new account. */
+  tooEarly: number;
   /** What our API knows about the user. */
-  extras: { birthday: string | null; phone: string | null; picture: string | null };
+  extras: Record<"birthday" | "phone" | "city" | "state" | "country" | "picture", string | null>;
 }
 
 const ANNA = {
@@ -63,7 +65,8 @@ async function standIn(page: Page): Promise<Service> {
     lasts: 3600,
     me: { ...ANNA },
     deleted: 0,
-    extras: { birthday: null, phone: null, picture: null },
+    tooEarly: 0,
+    extras: { birthday: null, phone: null, city: null, state: null, country: null, picture: null },
   };
   const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*" };
   let nonce = "";
@@ -130,8 +133,19 @@ async function standIn(page: Page): Promise<Service> {
 
   await page.route(/^https:\/\/graph\.microsoft\.com\/v1\.0\/me(\?|$)/, async (route) => {
     const sent = route.request();
-    if (sent.method() === "PATCH") Object.assign(service.me, sent.postDataJSON());
-    if (sent.method() === "GET") await route.fulfill({ headers: cors, json: service.me });
+    if (sent.method() === "PATCH") {
+      const change = sent.postDataJSON() as Record<string, unknown>;
+      const place = ["city", "state", "country"].some((key) => key in change && change[key] !== service.me[key]);
+      if (place) {
+        // As the real one does, although its documentation says something else.
+        await route.fulfill({ status: 403, headers: cors, json: { error: { code: "Authorization_RequestDenied" } } });
+        return;
+      }
+      Object.assign(service.me, change);
+    }
+    if (sent.method() === "GET" && service.tooEarly-- > 0) {
+      await route.fulfill({ status: 404, headers: cors, json: { error: { code: "Request_ResourceNotFound" } } });
+    } else if (sent.method() === "GET") await route.fulfill({ headers: cors, json: service.me });
     else await route.fulfill({ status: 204, headers: { ...cors, "Access-Control-Allow-Headers": "authorization, content-type" } });
   });
 
@@ -264,6 +278,18 @@ test("renews a token that ends, and asks to sign in when that fails", async ({ p
   expect(service.open).toEqual([]);
 });
 
+test("opens the profile of an account that is only seconds old", async ({ page }) => {
+  const service = await standIn(page);
+  service.tooEarly = 3; // after the sign-in, and twice on the profile page
+  await page.goto("/");
+  await signIn(page);
+  await openMenu(page);
+  await header(page).getByRole("link", { name: "Your profile" }).click();
+  await expect(page.getByText("Opening your profile…")).toBeVisible();
+  await expect(page.getByText("anna@example.com").first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("asks to sign in when the API refuses the token", async ({ page }) => {
   const service = await standIn(page);
   await page.goto("/");
@@ -302,8 +328,8 @@ test("asks a new user for a name, once, and changes it on the profile page", asy
   await page.getByLabel("Phone number").fill("+1 (709) 555-0100");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status")).toHaveText("Saved.");
-  expect(service.me).toMatchObject({ surname: "Smith-Jones", country: "Canada", city: null });
-  expect(service.extras).toMatchObject({ birthday: "1990-08-03", phone: "+1 (709) 555-0100" });
+  expect(service.me).toMatchObject({ surname: "Smith-Jones" });
+  expect(service.extras).toMatchObject({ birthday: "1990-08-03", phone: "+1 (709) 555-0100", country: "Canada", city: null });
 
   // A large picture gets small and square in the browser.
   const buffer = await page.screenshot();
@@ -330,6 +356,7 @@ test("asks a new user for a name, once, and changes it on the profile page", asy
 test("deletes an account, and says so", async ({ page }) => {
   const wrong = blocked(page);
   const service = await standIn(page);
+  service.me = { ...ANNA, city: "St. John's", state: "NL", country: "Canada" }; // from an older sign-up page
   await page.goto("/");
   await signIn(page);
   await openMenu(page);
