@@ -4,6 +4,9 @@ import { request } from "./client";
 export interface Details {
   birthday: string | null; // 1990-08-03
   phone: string | null;
+  city: string | null;
+  state: string | null; // or province
+  country: string | null;
 }
 
 export interface Extras extends Details {
@@ -15,8 +18,9 @@ export function loadExtras(): Promise<Extras> {
   return request({ path: "/profile" });
 }
 
-export function saveDetails({ birthday, phone }: Details): Promise<Extras> {
-  return request({ path: "/profile", body: { birthday, phone } });
+export function saveDetails(details: Details): Promise<Extras> {
+  const { birthday, phone, city, state, country } = details;
+  return request({ path: "/profile", body: { birthday, phone, city, state, country } });
 }
 
 /** Everything that TerraScan has of the user (ADR 0043). It cannot be undone. */
