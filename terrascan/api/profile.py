@@ -1,7 +1,7 @@
-"""What a user may add to their profile: picture, birthday and phone number (ADR 0037).
+"""What a user may add to their profile: picture, birthday, phone and where they live (ADR 0037).
 
 All of it is optional, and only the user gets it. There is no id in the paths, so there is no
-way to ask for somebody else. Names and addresses are not here (ADR 0036).
+way to ask for somebody else. Names and email addresses are not here (ADR 0036).
 """
 
 import base64
@@ -43,12 +43,23 @@ Phone = Annotated[
     AfterValidator(_enough_digits),
 ]
 
+# No control characters: the database refuses some of them.
+Place = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$"
+    ),
+]
+
 
 class Details(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     birthday: Annotated[date, AfterValidator(_possible)] | None
     phone: Phone | None
+    city: Place | None
+    state: Place | None  # or province
+    country: Place | None
 
 
 class NewPicture(BaseModel):
@@ -60,6 +71,9 @@ class NewPicture(BaseModel):
 class ProfileOut(BaseModel):
     birthday: date | None = None
     phone: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
     picture: str | None = None  # a data URL
 
 
@@ -69,7 +83,14 @@ def _profile(sessions: Sessions, user: CurrentUser) -> ProfileOut:
     if found is None:
         return ProfileOut()
     picture = found.picture and "data:image/jpeg;base64," + base64.b64encode(found.picture).decode()
-    return ProfileOut(birthday=found.birthday, phone=found.phone, picture=picture or None)
+    return ProfileOut(
+        birthday=found.birthday,
+        phone=found.phone,
+        city=found.city,
+        state=found.state,
+        country=found.country,
+        picture=picture or None,
+    )
 
 
 def _save(sessions: Sessions, user: CurrentUser, values: dict[str, Any]) -> ProfileOut:
@@ -86,7 +107,7 @@ def read_profile(sessions: Db, user: SignedIn) -> ProfileOut:
 
 @router.post("/profile")
 def save_details(body: Details, sessions: Db, user: SignedIn) -> ProfileOut:
-    return _save(sessions, user, {"birthday": body.birthday, "phone": body.phone})
+    return _save(sessions, user, body.model_dump())
 
 
 @router.post("/profile/picture")
