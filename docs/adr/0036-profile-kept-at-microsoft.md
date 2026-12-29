@@ -19,7 +19,9 @@ Microsoft does not document whether its sign-up page takes the names from Google
 - Microsoft's sign-up page asks for the first and last name, and both are required. For somebody with Google they should be filled in already.
 - After a sign-in, the web app checks once whether a first or last name is missing. Only then it shows the form "Finish your account", before the map. This is for accounts that were made before, and in case Google gives no name.
 - When Microsoft has only a display name, the app takes its first word as the first name and the rest as the last name. The user can correct it.
+- The display name at Microsoft is the first and the last name. Microsoft's sign-up page does not ask for a display name and writes `unknown`. The web app replaces that after the sign-in, and sets it again when somebody changes their details. Only the owner sees it, in the list of users.
 - When Microsoft does not answer within 4 seconds, or refuses, the app opens without the names. They are not needed for a map.
+- Microsoft can refuse the profile of an account that is only seconds old. It happened 4 seconds after signing up, and worked 9 seconds later. The profile page then asks again for up to 15 seconds before it shows an error.
 - On the profile page (`#profile`) the user can change their name, see their email address and how they sign in, and sign out. The email address cannot be changed.
 - "Change password" opens Microsoft's sign-in page, where "Forgot password?" sets a new one. TerraScan never sees a password. Somebody with only Google does not get this button.
 - The content security policy allows requests to `https://graph.microsoft.com`, only in an app with a sign-in.
