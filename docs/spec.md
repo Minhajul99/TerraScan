@@ -418,7 +418,7 @@ Geometry is EPSG:4326 for storage, with a GiST index on every geometry column. T
 | Table | Key columns |
 |-------|-------------|
 | `users` | id (uuid), entra_oid, created_at |
-| `user_details` | user_id, birthday, phone, picture. All optional (ADR 0037) |
+| `user_details` | user_id, birthday, phone, picture, city, state, country. All optional (ADR 0037) |
 | `removed_jobs` | job_id, created_at, files_removed. Jobs of deleted accounts, for a day or until their files are gone (ADR 0043) |
 | `areas` | id, user_id, name, geom |
 | `fires` | id, source (nbac/cnfdb), source_id, source_version, cnfdb_id, name, year, start_date, start_source, end_date, end_source, dates_disagree, area_ha, prescribed, ecozone, geom (point for CNFDB-only fires) (ADR 0016) |
@@ -451,7 +451,7 @@ FastAPI, under `/api/v1`, with OpenAPI generated from code.
 | GET | `/fires?bbox=&year=` | Known fires to pick from, with rough outlines for the map view (ADR 0026) |
 | GET | `/fires/{id}` | One fire, with an outline that a job accepts |
 | POST | `/areas`, GET `/areas` | Save and list areas |
-| GET | `/profile` | The optional details of the user who asks: birthday, phone number and picture (ADR 0037) |
+| GET | `/profile` | The optional details of the user who asks: birthday, phone number, picture, city, state and country (ADR 0037) |
 | POST | `/profile`, `/profile/picture` | Change or remove them |
 | POST | `/account/delete` | Delete the user who asks, with everything that belongs to them. Returns 204 (ADR 0043). |
 | POST | `/windows/suggest` | Default windows and season info for an area and fire start date. Checks the user's own windows instead when they are given. |
@@ -524,8 +524,8 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - The IDOR test suite covers every owned route.
 - `AUTH_DISABLED=true` is allowed only when `ENV=local`. Otherwise the app refuses to start.
 - The web app uses the authorisation code flow with PKCE and no client secret. Tokens are only in the session storage of the tab (ADR 0034).
-- Names and email addresses are kept only at Microsoft. The profile page reads and changes them there. Our API and database never get them (ADR 0036). The same is true for city, state and country.
-- A user may add a birthday, a phone number and a picture. They are in our database, and only the user gets them (ADR 0037). They are never in a log.
+- Names and email addresses are kept only at Microsoft. The profile page reads and changes them there. Our API and database never get them (ADR 0036).
+- A user may add a birthday, a phone number, a picture, and a city, state and country. They are in our database, and only the user gets them (ADR 0037). They are never in a log.
 - A user can delete their account. That deletes their data in our database at once and their files soon after. The owner deletes the sign-in at Microsoft within 30 days (ADR 0043).
 - The privacy policy at `/privacy` is open to everybody and has no script. A change of what is kept, sent or deleted also changes the policy and its date (ADR 0044).
 
