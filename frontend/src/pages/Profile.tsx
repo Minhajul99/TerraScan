@@ -11,13 +11,14 @@ import {
 } from "../api/details";
 import { Problem } from "../api/Problem";
 import {
-  type Account,
   clearAccount,
   loadProfile,
   LONGEST_NAME,
   nameIsMissing,
+  type Names,
+  NEW_ACCOUNT_WAITS_MS,
   type Profile as Person,
-  saveAccount,
+  saveNames,
 } from "../auth/profile";
 import { signIn, signOut, signOutForGood } from "../auth/session";
 import { smallPicture } from "../picture";
@@ -27,7 +28,7 @@ import { day } from "../words";
 type Everything = Person & Extras;
 
 async function load(): Promise<Everything> {
-  const [person, extras] = await Promise.all([loadProfile(), loadExtras()]);
+  const [person, extras] = await Promise.all([loadProfile(NEW_ACCOUNT_WAITS_MS), loadExtras()]);
   return { ...person, ...extras };
 }
 
@@ -111,7 +112,7 @@ function Setting({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-const fullName = ({ firstName, lastName }: Account) => `${firstName} ${lastName}`.trim();
+const fullName = ({ firstName, lastName }: Names) => `${firstName} ${lastName}`.trim();
 
 /** Stands for a missing picture. */
 function initials({ firstName, lastName, email }: Person): string {
@@ -202,7 +203,7 @@ function Picture({ profile, onChange }: PictureProps) {
   );
 }
 
-type Fields = Record<keyof Account | keyof Details, string>;
+type Fields = Record<keyof Names | keyof Details, string>;
 
 const ROWS: {
   key: keyof Fields;
@@ -219,12 +220,20 @@ const ROWS: {
   { key: "state", label: "Province or state", autoComplete: "address-level1", longest: 128 },
   { key: "country", label: "Country", autoComplete: "country-name", longest: 128 },
 ];
-const NEEDED = new Set<keyof Fields>(["firstName", "lastName"]);
+const NAMES = ["firstName", "lastName"] as const;
+const NEEDED = new Set<keyof Fields>(NAMES);
+const DETAILS = ["birthday", "phone", "city", "state", "country"] as const;
 
 function fieldsOf(profile: Everything): Fields {
   const { firstName, lastName, city, state, country, birthday, phone } = profile;
-  const extras = { birthday: birthday ?? "", phone: phone ?? "" };
-  return { firstName, lastName, city, state, country, ...extras };
+  const place = { city: city ?? "", state: state ?? "", country: country ?? "" };
+  return { firstName, lastName, birthday: birthday ?? "", phone: phone ?? "", ...place };
+}
+
+/** An empty field removes what was there. */
+function detailsOf({ birthday, phone, city, state, country }: Fields): Details {
+  const place = { city: city || null, state: state || null, country: country || null };
+  return { birthday: birthday || null, phone: phone || null, ...place };
 }
 
 /** Only text, until the user wants to change something. */
@@ -259,9 +268,8 @@ function Personal({
             go("shown");
           }}
           onSaved={(now) => {
-            const { birthday, phone, ...account } = now;
-            const extras = { birthday: birthday || null, phone: phone || null };
-            onSaved({ ...profile, ...account, ...extras });
+            const { firstName, lastName } = now;
+            onSaved({ ...profile, firstName, lastName, ...detailsOf(now) });
             go("saved");
           }}
         />
@@ -308,10 +316,8 @@ function PersonalForm({ before, onSaved, onCancel }: FormProps) {
       Object.entries(typed).map(([key, value]) => [key, value.trim()]),
     ) as Fields;
     // First ours, which can refuse a phone number. Then nothing is saved.
-    if (changed("birthday", "phone")) {
-      await saveDetails({ birthday: now.birthday || null, phone: now.phone || null });
-    }
-    if (changed("firstName", "lastName", "city", "state", "country")) await saveAccount(now);
+    if (changed(...DETAILS)) await saveDetails(detailsOf(now));
+    if (changed(...NAMES)) await saveNames(now);
     onSaved(now);
   }
 
