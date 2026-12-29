@@ -176,7 +176,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: the policy at `/privacy`, open without an account (ADR 0044). Open: the settings of the Google app in `docs/cloud.md`, and its check.
 - [x] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). The API draws the tiles itself, and TiTiler is removed (ADR 0038). Not yet tried in Azure.
 - [ ] **T-8.13** Profile page, with first and last name for every new account, and optional details and a picture (ADR 0036, ADR 0037).
-  Done: the web app and the API, tested with a stand-in for Microsoft. Open: the settings in Entra, and one check with real accounts.
+  Done: the web app and the API, tested with a stand-in for Microsoft. With a real account: the names, a profile that is seconds old, and deleting. The city, state and country moved to our database. Open: take these three off the sign-up page, empty them for the users who have them, `alembic upgrade head` in Azure, and one check on the website.
 
 ## M9 Evaluation + hardening
 
