@@ -3,7 +3,7 @@ import { useState } from "react";
 import { MapView } from "../map/MapView";
 import { SaveForm } from "../SaveForm";
 import { Sheet } from "../Sheet";
-import { LONGEST_NAME, type Names, nameIsMissing, type Profile, saveAccount } from "./profile";
+import { LONGEST_NAME, type Names, nameIsMissing, type Profile, saveNames } from "./profile";
 import { named } from "./session";
 
 /** Once after signing up, when the name is not complete. */
@@ -39,7 +39,7 @@ export function FinishAccount({ profile }: { profile: Profile }) {
             button="Go to the map"
             ready={!nameIsMissing(names)}
             save={async () => {
-              await saveAccount({ ...profile, ...names });
+              await saveNames(names);
               named();
             }}
           >
