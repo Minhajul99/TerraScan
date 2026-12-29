@@ -167,8 +167,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: the first deployment, on 2026-12-28, changed the three apps and the website. The website opens the real sign-in page.
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
   Done when the checks in `docs/cloud.md` confirm it. On 2026-12-28 every check passed: the firewall, TLS, the storage account, the internal ingress of the explain service, and the API without its docs. MLflow is not in Azure. Open: a try from a network that is not on the list.
-- [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
-  Done: the budget alert and the dashboard (`config/dashboard.json`). Open: G5, at the end of M8.
+- [x] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
+  Done: the budget alert and the dashboard (`config/dashboard.json`). G5 decided on 2026-12-29: yes, the cost is within the budget of 5 CAD per month, and the daily limit stays at 20 maps. The owner moves the subscription to pay-as-you-go before the free account ends, around 2027-01-26 (`docs/cloud.md`).
 - [x] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again. A map has the name of the known fire with the same area, because a job does not store a name.
 - [x] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
   Done: the web app, the API and the worker, tested with a stand-in for Microsoft, and with real test accounts on the local app and on the website (ADR 0043). On the website the account had a map, and its files were gone from Azure within a minute. The owner deletes the sign-in by hand.
@@ -180,9 +180,12 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 
 ## M9 Evaluation + hardening
 
-- [ ] **T-9.1** Kingston case study: severity, radar early estimate, buildings vs the official count, time to first estimate.
-- [ ] **T-9.2** Time-to-first-estimate table for all NL test fires, radar vs optical.
-- [ ] **T-9.3** Recovery results for 2+ NL fires.
+- [x] **T-9.1** Kingston case study: severity, radar early estimate, buildings vs the official count, time to first estimate.
+  Done: `docs/reviews/kingston.md`. The first map, 12 days after the start, finds 57% of the burned ground, and the one after 30 days 99%.
+- [x] **T-9.2** Time-to-first-estimate table for all NL test fires, radar vs optical.
+  Done: `docs/reviews/first-estimate.md`. The median is 8 days for radar, 9 for optical and 4 for the first of both. 7 fires in Labrador never got a usable radar image.
+- [x] **T-9.3** Recovery results for 2+ NL fires.
+  Done: `docs/reviews/recovery.md`, for five fires. After nine summers the worst burned ground of the oldest fire is still at 0.05 of the level of the forest.
 - [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
   Seen in Azure on 2026-12-29: a repeat request took 47 s until the map was there, because the worker was asleep. The target is 2 s. Decide whether the target counts only for a worker that is awake.
 - [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
