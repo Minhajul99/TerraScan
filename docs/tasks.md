@@ -170,13 +170,13 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [ ] **T-8.8** Budget alert and Azure Monitor dashboard. Gate G5 decided.
   Done: the budget alert and the dashboard (`config/dashboard.json`). Open: G5, at the end of M8.
 - [x] **T-8.9** `GET /jobs` and a "My maps" list, so that users find their earlier results again. A map has the name of the known fire with the same area, because a job does not store a name.
-- [ ] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
-  Done: the web app, the API and the worker, tested with a stand-in for Microsoft and once by hand with a real test account on the local app (ADR 0043). The database in Azure has the change. The owner deletes the sign-in by hand. Open: one try on the website, with an account that has a map.
+- [x] **T-8.10** Delete my account, on the profile page: remove the user's details (ADR 0037), areas, jobs and results, and explain how to remove the account at Microsoft. Before the app is public (ADR 0034).
+  Done: the web app, the API and the worker, tested with a stand-in for Microsoft, and with real test accounts on the local app and on the website (ADR 0043). On the website the account had a map, and its files were gone from Azure within a minute. The owner deletes the sign-in by hand.
 - [ ] **T-8.11** A public privacy policy page. Then complete the branding of the Google app and publish it, so that everybody can sign in with Google (ADR 0034).
   Done: the policy at `/privacy`, open without an account (ADR 0044). Open: the settings of the Google app in `docs/cloud.md`, and its check.
 - [x] **T-8.12** Map tiles from Blob: TiTiler cannot use the identity of a container app (ADR 0035). The API draws the tiles itself, and TiTiler is removed (ADR 0038). Not yet tried in Azure.
 - [ ] **T-8.13** Profile page, with first and last name for every new account, and optional details and a picture (ADR 0036, ADR 0037).
-  Done: the web app and the API, tested with a stand-in for Microsoft. With a real account: the names, a profile that is seconds old, and deleting. The city, state and country moved to our database. Open: take these three off the sign-up page, empty them for the users who have them, `alembic upgrade head` in Azure, and one check on the website.
+  Done: the web app and the API, tested with a stand-in for Microsoft. With a real account: the names, a profile that is seconds old, and deleting. The city, state and country moved to our database, also in Azure. On the website, a new account got its name, and a city could be added and removed. Open: take these three off the sign-up page, and empty them at Microsoft for the users who have them.
 
 ## M9 Evaluation + hardening
 
