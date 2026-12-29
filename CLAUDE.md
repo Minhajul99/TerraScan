@@ -98,6 +98,8 @@ python -m terrascan.labels.handcheck sample   # 300 label pixels to check by eye
 python -m terrascan.ml.train optical          # one U-Net run on the local GPU (or: radar)
 python -m terrascan.ml.sweep optical          # at most 10 runs; best by validation mIoU
 python -m terrascan.ml.evaluate OPTICAL_RUN RADAR_RUN   # test scores, gates G3 and G4
+python -m terrascan.ml.first_estimate         # days to the first radar and optical image, NL test fires (about 10 min)
+python -m terrascan.ml.early_maps             # score the first maps of the Kingston fire (about 5 min)
 python -m terrascan.ml.export optical RUN_ID  # ONNX, sha256 file, parity check
 python -m terrascan.ml.gate build             # then: register KIND, check KIND FILE
 dvc status                    # do data/chips and data/models match their .dvc files?
