@@ -104,6 +104,7 @@ python -m terrascan.ml.early_maps             # score the first maps of the King
 python -m terrascan.ml.export optical RUN_ID  # ONNX, sha256 file, parity check
 python -m terrascan.ml.gate build             # then: register KIND, check KIND FILE
 dvc status                    # do data/chips and data/models match their .dvc files?
+dvc pull                      # training data and models from Azure (16 GB, setup in docs/cloud.md); dvc push uploads
 dvc unprotect data/models     # before writing into a tracked folder; then: dvc add data/models
 mlflow ui --backend-store-uri sqlite:///data/mlflow/mlflow.db   # localhost only, never public
 .venv-load/Scripts/python tests/load/run.py  # load tests in a stack of their own, about 12 min
