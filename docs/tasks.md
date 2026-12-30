@@ -186,8 +186,10 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: `docs/reviews/first-estimate.md`. The median is 8 days for radar, 9 for optical and 4 for the first of both. 7 fires in Labrador never got a usable radar image.
 - [x] **T-9.3** Recovery results for 2+ NL fires.
   Done: `docs/reviews/recovery.md`, for five fires. After nine summers the worst burned ground of the oldest fire is still at 0.05 of the level of the forest.
-- [ ] **T-9.4** Locust scenarios for each NFR (spec §13).
-  Seen in Azure on 2026-12-29: a repeat request took 47 s until the map was there, because the worker was asleep. The target is 2 s. Decide whether the target counts only for a worker that is awake.
+- [x] **T-9.4** Locust scenarios for each NFR (spec §13).
+  Done: `docs/reviews/load.md`, with `tests/load/run.py`. All targets are met on one computer with the limits of Azure: 73 s for 100 km² with nothing cached, and 1.7 s for the same request again.
+  The target of 2 s counts only while the worker is awake (ADR 0041). In Azure a repeat request to a sleeping worker took 47 s on 2026-12-29.
+  Open: the check of the map tiles in a browser (Playwright) does not exist yet.
 - [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
 - [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
   Done: all four run in `ci.yml`, and pass.
