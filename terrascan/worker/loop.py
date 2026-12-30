@@ -22,7 +22,7 @@ from terrascan.exposure.join import find_affected, record
 from terrascan.grid.region import in_nl
 from terrascan.grid.tiling import tiles_covering
 from terrascan.logs import job_context, redact, setup_logging
-from terrascan.pipeline.isolate import run_isolated, run_many
+from terrascan.pipeline.isolate import preload, run_isolated, run_many
 from terrascan.pipeline.storage import open_storage
 from terrascan.recovery.map import RecoveryMapSpec, YearTiles, draw_maps
 from terrascan.recovery.series import add_up, newest_image
@@ -34,7 +34,7 @@ from terrascan.worker.merge import MergeOutput, MergeSpec, merge_rasters
 
 logger = logging.getLogger(__name__)
 
-IDLE_S = 0.5
+PAUSE_S = 0.2  # between two looks at the queue. Somebody waits for the map
 REAP_EVERY_S = 60.0
 STOP_CHECK_S = 1.0  # how often to look for jobs that the user stopped
 DATABASE_WAIT_S = 5.0
@@ -375,6 +375,7 @@ class Worker:
     def run(self) -> None:
         """Work until stop is set. Then give the open tasks back at once."""
         logger.info("worker %s started with %d slots", self.name, self.slots)
+        preload(__name__)  # for the merge, when a tile comes first (T-9.4)
         running: dict[Future[None], uuid.UUID] = {}
         next_reap = next_look = 0.0
         with ThreadPoolExecutor(self.slots, thread_name_prefix="tile") as pool:
@@ -392,7 +393,7 @@ class Worker:
                     # For example a database restart. Leases cover what was running.
                     logger.error("database problem: %s", type(error).__name__)
                     self.stop.wait(DATABASE_WAIT_S)
-                self.stop.wait(IDLE_S if len(running) in (0, self.slots) else 0.2)
+                self.stop.wait(PAUSE_S)
                 for future in [f for f in running if f.done()]:
                     del running[future]
                     if problem := future.exception():
