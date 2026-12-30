@@ -40,7 +40,8 @@ from terrascan.worker.tile import (
     usable_cache,
 )
 
-LEASE_S = 600
+LEASE_S = 180  # of a tile. Its worker renews it every minute (ADR 0045)
+MERGE_LEASE_S = 600  # nobody renews this one, so it covers the longest merge
 MAX_ATTEMPTS = 3
 BACKOFF_S = (30, 120, 480)  # after the first, second and third failure
 MAX_ERROR = 500  # characters
@@ -469,7 +470,7 @@ def _newest(days: Sequence[date | None]) -> date | None:
     return max((d for d in days if d), default=None)
 
 
-def claim_merge(db: Connection, lease_s: float = LEASE_S) -> MergeTask | None:
+def claim_merge(db: Connection, lease_s: float = MERGE_LEASE_S) -> MergeTask | None:
     """The oldest job whose tasks are all done or dead.
 
     This also finds jobs that came entirely from the cache, and merges of a worker that
@@ -545,7 +546,7 @@ def finish_job(db: Connection, task: MergeTask, s2_newest: date | None = None) -
 
 
 def store_merge(
-    db: Connection, task: MergeTask, output: MergeOutput, lease_s: float = LEASE_S
+    db: Connection, task: MergeTask, output: MergeOutput, lease_s: float = MERGE_LEASE_S
 ) -> bool:
     """Store the map, areas and polygons, and go on to the exposure step.
 
