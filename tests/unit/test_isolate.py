@@ -6,9 +6,11 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from terrascan.pipeline import isolate
 from terrascan.pipeline.isolate import IsolatedTimeoutError, run_isolated, run_many
 
 
@@ -68,3 +70,18 @@ def test_a_stop_ends_it_at_once_without_an_error(work: Any) -> None:
         seen.append(value)
     assert seen == [0, 1]
     assert time.monotonic() - start < 30
+
+
+def test_the_fork_server_also_loads_the_modules_of_later_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the first call decides what the server has loaded, whichever function that is."""
+    context = Mock()
+    monkeypatch.setattr(isolate, "get_all_start_methods", lambda: ["spawn", "forkserver"])
+    monkeypatch.setattr(isolate, "get_context", lambda _: context)
+    monkeypatch.setattr(isolate, "_preloaded", [])
+    isolate.preload("terrascan.worker.loop")
+    isolate._context(isolate.run_isolated)
+    context.set_forkserver_preload.assert_called_once_with(
+        ["terrascan.worker.loop", "terrascan.pipeline.isolate"]
+    )
