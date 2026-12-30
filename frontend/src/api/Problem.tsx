@@ -14,6 +14,7 @@ const TEMPORARY = new Set([
   "no_model",
   "not_started",
   "no_explain",
+  "one_at_a_time",
   "too_many_running",
   "internal_error",
 ]);
