@@ -6,7 +6,7 @@
 
 ## Result
 
-**All three results lead back to their data, and all three could be made again.** No link of the chain is missing. Two links are weaker than they should be: the commit of the training runs, and the only copy of the training data.
+**All three results lead back to their data, and all three could be made again.** No link of the chain is missing. Two links are weaker than they should be: the commit of the training runs, and the only copy of the training data (solved since, see below).
 
 | Result | Chain | Made again |
 |---|---|---|
@@ -40,13 +40,13 @@ In result 1, the certainty differs by one step (1%) in 7 of 1.6 million pixels. 
 
 1. **The training runs name a commit that is not exactly their code.** Both are tagged `043924a` with uncommitted changes. The M4 review and the [model card](../models/sev-r34-1.0.0.md) say that the code was then committed as `1848a4e`. This audit could not prove it: the first epoch was trained again with both versions, and the results were too close to tell them apart.
 2. **Training again would not give exactly the same model.** The same first epoch, trained twice, gave a validation mIoU of 0.484 and 0.472. The stored run has 0.479. So the file with the weights is what must be kept.
-3. **There is one copy of the training data and of MLflow.** DVC has no second storage place. If this computer is lost, the 14.9 GB of training tiles, the MLflow runs and the weights of the radar model are lost too. The two ONNX files and the optical weights are also in Azure.
+3. **There was only one copy of the training data and of MLflow.** Solved later the same day: both are now also in a private container in Azure (T-2.6, [cloud.md](../cloud.md)). At the time of the audit, DVC had no second storage place. The 14.9 GB of training tiles, the MLflow runs and the weights of the radar model were only on one computer.
 4. **The DVC hash was added to the runs afterwards,** on 2026-12-24, and the runs say so. The newest training tile is older than the first training run, so the hash fits.
 5. **The maps depend on outside archives.** The satellite images come from the Planetary Computer. A map can only be made again as long as they are there and unchanged. The map stores the date of the building and road data, but these source files are not in DVC.
 
 ## Advice
 
-- Copy `data/mlflow` and the DVC cache to a second disk before the next training (T-9.10).
+- After each training, run `dvc push` and copy `data/mlflow` to Azure again. Nothing does this automatically.
 - Train only from a clean tree, as the M4 review already says. The code does not enforce this yet.
 
 ## Limits
