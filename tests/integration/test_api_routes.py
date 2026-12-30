@@ -544,6 +544,31 @@ def test_explanations_that_do_not_work(live: Any, api: TestClient, explainer: Fa
     assert "/data" not in ask().text
 
 
+def test_one_explanation_at_a_time_for_each_user(
+    live: Any, api: TestClient, explainer: FakeService
+) -> None:
+    """The service does one after the other, so one user could keep it from all others."""
+    job = api.post(f"{API}/jobs", json=JOB, headers=ALICE).json()
+    finish(live, job["id"])
+    url, tile = f"{API}/jobs/{job['id']}/explain", job["tiles"][0]["tile_id"]
+    keep_images(live, tile)
+    body = {"tile_id": tile, "class_id": 4}
+    app: Any = api.app
+    with app.state.sessions() as db:
+        user = db.scalars(text("SELECT id FROM users WHERE entra_oid = 'alice'")).one()
+    app.state.explaining.add(user)  # as if one was running
+    assert code(api.post(url, json=body, headers=ALICE)) == (429, "one_at_a_time")
+    assert explainer.asked == []
+    app.state.explaining.clear()
+    for status in (500, 200):  # also free again after a failure
+        explainer.answer = httpx.Response(
+            status, content=PNG, headers={"content-type": "image/png"}
+        )
+        api.post(url, json=body, headers=ALICE)
+        assert app.state.explaining == set()
+    assert len(explainer.asked) == 2
+
+
 # Fires and areas
 
 
