@@ -119,11 +119,18 @@ async def explain_tile(
     unavailable = ApiError(503, "no_explain", "Explanations are not available right now.")
     if client is None:
         raise unavailable
+    # The service does one after the other. Without this, one user could keep it from all others.
+    explaining: set[uuid.UUID] = request.app.state.explaining
+    if user.id in explaining:
+        raise ApiError(429, "one_at_a_time", "Wait for the explanation you asked for before.")
+    explaining.add(user.id)
     try:
         answer = await client.post("/explain", json=task.model_dump())
     except httpx.HTTPError as error:
         logger.error("explain failed: %s", type(error).__name__)
         raise unavailable from None
+    finally:
+        explaining.discard(user.id)
     label = CLASS_LABELS[body.class_id]
     if answer.status_code == 204:
         raise ApiError(422, "class_not_there", f'The model did not find "{label}" in this square.')
