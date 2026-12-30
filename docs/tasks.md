@@ -194,7 +194,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: `docs/reviews/cloud-fault.md`. The worker was killed while it held 13 of 25 squares. Azure started it again, and no square was lost. The map waited about 10 minutes for the reserved squares.
 - [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
   Done: all four run in `ci.yml`, and pass.
-- [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
+- [x] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
+  Done: `docs/reviews/security.md`. No high finding. Three smaller problems were found and fixed: the error page of Azure, no limit for the "Reasons" pictures, and two missing headers. The try from another network is still open in T-8.7.
 - [ ] **T-9.8** Reproducibility audit of 3 results.
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
 - [ ] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
