@@ -217,3 +217,5 @@ def test_responses_carry_security_headers(client: TestClient) -> None:
         headers = client.get(path).headers
         assert headers["x-content-type-options"] == "nosniff"
         assert headers["cache-control"] == "no-store"
+        assert headers["strict-transport-security"] == "max-age=63072000; includeSubDomains"
+        assert headers["cross-origin-resource-policy"] == "same-origin"
