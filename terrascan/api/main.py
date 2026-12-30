@@ -89,6 +89,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.state.storage = open_storage(settings.location)
     app.state.drawing = Semaphore(TILES_AT_ONCE)
     app.state.explainer = explainer
+    app.state.explaining = set()  # users who wait for an explanation
     app.state.wake = settings.wake_queue()
     add_error_handlers(app)
     # The last one added runs first.
