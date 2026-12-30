@@ -40,6 +40,18 @@ def _child_of_many(pipe: Connection, func: Callable[..., Any], args: tuple[Any, 
         send("error", f"{type(error).__name__}: {error}")
 
 
+_preloaded: list[str] = []
+
+
+def preload(module: str) -> None:
+    """Have the fork server import this too. Only works before the first process starts.
+
+    For a program that runs several functions. Without it the server only has the module of
+    the first one, and every process for another one imports its own again.
+    """
+    _preloaded.append(module)
+
+
 def _context(func: Callable[..., Any]) -> BaseContext:
     """How to start the process.
 
@@ -52,7 +64,7 @@ def _context(func: Callable[..., Any]) -> BaseContext:
         return get_context("spawn")
     context = get_context("forkserver")
     # Only the first call counts. Later ones find the server running.
-    context.set_forkserver_preload([func.__module__])
+    context.set_forkserver_preload([*_preloaded, func.__module__])
     return context
 
 
