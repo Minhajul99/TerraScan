@@ -26,7 +26,7 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | `id-terrascan-worker` | Storage Blob Data Contributor | Storage Queue Data Message Processor | member of `terrascan_worker` |
 | `id-terrascan-explain` | Storage Blob Data Reader | none | none |
 
-The roles are given on the container `terrascan` and on the queue `wake`, not on the whole account.
+The roles are given on the container `terrascan` and on the queue `wake`, not on the whole account. None of these identities has a role on the container `training`.
 
 **Check:** Storage account > Containers > `terrascan` > Access Control (IAM) > Role assignments. The API and explain must not be under Contributor.
 
@@ -41,10 +41,24 @@ The roles are given on the container `terrascan` and on the queue `wake`, not on
 | Minimum TLS version | 1.2 | Settings > Configuration |
 | Default to Microsoft Entra authorization | Enabled | Settings > Configuration |
 | Soft delete for files and containers | 7 days, as the privacy policy says | Data management > Data protection |
-| Container `terrascan` | Private | Data storage > Containers |
+| Containers `terrascan` and `training` | Private | Data storage > Containers |
 | Public network access | All networks ([ADR 0039](adr/0039-public-addresses-with-firewall.md)). So keys and anonymous access must stay off. | Security + networking > Networking |
 
-**Check:** open `https://<account>.blob.core.windows.net/terrascan?restype=container&comp=list` in a private window. It must show an error and no list of files.
+**Check:** open `https://<account>.blob.core.windows.net/terrascan?restype=container&comp=list` in a private window. It must show an error and no list of files. Do the same with `training`.
+
+### Training data
+
+The container `training` holds the second copy of the training tiles and models (`dvc/`, 16.6 GB in the tier Cool) and of MLflow (`mlflow/`). Only the developer has a role on it: Storage Blob Data Contributor, on this container alone.
+
+In a fresh clone, with the packages of `requirements-ml.txt`:
+
+```
+az login
+dvc remote modify --local azure account_name <account>
+dvc pull
+```
+
+`dvc push` uploads new data after a `dvc add`. MLflow is not in DVC, so copy `data/mlflow` by hand after new training runs, while none is running.
 
 ## Database
 
