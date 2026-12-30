@@ -32,7 +32,7 @@ At the end, 10 squares had needed one attempt and 13 had needed two. None was `d
 ## What it means for a user
 
 - **A crash costs about 10 minutes.** A square stays reserved for 10 minutes after its worker was last heard from (`LEASE_S`). Until then the map waits.
-- A worker renews its squares every minute, so a shorter time is possible. It has to stay longer than a short problem with the database lasts.
+- Because of this test, a square is now reserved for 3 minutes only ([ADR 0045](../adr/0045-shorter-tile-lease.md)). The table above shows the old 10 minutes. The same crash on one computer, with the containers of the load tests, freed 11 squares after 3 min 13 s, and the map was finished with all 25 squares. The test was not repeated in Azure.
 
 ## Limits
 
