@@ -54,3 +54,4 @@ Rules:
 | [0042](0042-deploy-from-github.md) | GitHub deploys main to Azure, without a password | Proposed |
 | [0043](0043-deleting-an-account.md) | Deleting an account | Proposed |
 | [0044](0044-public-privacy-policy.md) | A public privacy policy | Proposed |
+| [0045](0045-shorter-tile-lease.md) | A tile is reserved for 3 minutes | Proposed |
