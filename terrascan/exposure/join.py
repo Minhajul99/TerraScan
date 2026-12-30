@@ -9,27 +9,36 @@ RANK = (2, 5, 3, 4)
 BUFFER_M = 10  # one pixel
 
 _CLEAR = text("DELETE FROM affected_assets WHERE job_id = :job")
+# Both queries go through the polygons, and look up the assets near each one in their index.
+# OFFSET 0 keeps it that way. The polygons of a new job are not in the statistics yet, and the
+# database would compare every asset with every polygon. It also prepares each polygon only
+# once this way, and one can have 20,000 points (T-9.4).
 _BUILDINGS = text("""
-    WITH near AS MATERIALIZED (
+    INSERT INTO affected_assets (job_id, asset_type, asset_id, class, source, geom)
+    SELECT DISTINCT ON (n.id) j.id, 'building', n.id, p.class, n.source, n.geom
+    FROM jobs j JOIN severity_polygons p ON p.job_id = j.id
+    CROSS JOIN LATERAL (
         SELECT b.id, b.source, b.geom,
             ST_Transform(ST_Buffer(ST_Transform(b.geom, j.epsg), :buffer), 4326) AS reach
-        FROM jobs j JOIN assets_buildings b ON b.geom && ST_Expand(j.geom, 0.001)
-        WHERE j.id = :job)
-    INSERT INTO affected_assets (job_id, asset_type, asset_id, class, source, geom)
-    SELECT DISTINCT ON (n.id) :job, 'building', n.id, p.class, n.source, n.geom
-    FROM near n JOIN severity_polygons p ON p.job_id = :job AND ST_Intersects(p.geom, n.reach)
+        FROM assets_buildings b
+        WHERE b.geom && ST_Expand(p.geom, 0.001) AND b.geom && ST_Expand(j.geom, 0.001)
+        OFFSET 0) n
+    WHERE j.id = :job AND ST_Intersects(p.geom, n.reach)
     ORDER BY n.id, array_position(CAST(:rank AS smallint[]), p.class::smallint) DESC
 """)
 _ROADS = text("""
     INSERT INTO affected_assets (job_id, asset_type, asset_id, class, source, length_km, geom)
     SELECT :job, 'road', id, class, 'osm', ST_Length(part::geography) / 1000, part
     FROM (
-        SELECT r.id, p.class,
-            ST_Union(ST_CollectionExtract(ST_Intersection(r.geom, p.geom), 2)) AS part
-        FROM jobs j JOIN assets_roads r ON r.geom && j.geom
-        JOIN severity_polygons p ON p.job_id = :job AND ST_Intersects(p.geom, r.geom)
-        WHERE j.id = :job
-        GROUP BY r.id, p.class) parts
+        SELECT n.id, p.class,
+            ST_Union(ST_CollectionExtract(ST_Intersection(n.geom, p.geom), 2)) AS part
+        FROM jobs j JOIN severity_polygons p ON p.job_id = j.id
+        CROSS JOIN LATERAL (
+            SELECT r.id, r.geom FROM assets_roads r
+            WHERE r.geom && p.geom AND r.geom && j.geom
+            OFFSET 0) n
+        WHERE j.id = :job AND ST_Intersects(p.geom, n.geom)
+        GROUP BY n.id, p.class) parts
     WHERE ST_Length(part) > 0
 """)
 _DATES = text("""
