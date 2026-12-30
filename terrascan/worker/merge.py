@@ -97,7 +97,6 @@ def mosaic_grid(tiles: Collection[TileId], epsg: int) -> dict[str, Any]:
         "tiled": True,
         "blockxsize": TILE_SIZE_PX,
         "blockysize": TILE_SIZE_PX,
-        "compress": "DEFLATE",
         "SPARSE_OK": True,  # a long thin job has far more empty tiles than full ones
     }
 
@@ -130,21 +129,18 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
         land = storage.read_raster(files.land)[0] if needed and files.land else None
         return storage.read_raster(path), land
 
-    paths: dict[Layer, str] = {}
-    polygons: list[tuple[int, bytes]] = []
-    for layer in _layers(spec):
-        paths[layer] = job_path(spec.job_id, layer)
+    layers = list(_layers(spec))
+    for layer in layers:
         if layer != "forest" and any(getattr(t, layer) is None for t in tiles.values()):
             raise RuntimeError(f"a tile has no {layer} layer")
-        # Opening a file on network storage is mostly waiting, so read several at once.
-        with (
-            storage.writing(paths[layer]) as final,
-            MemoryFile() as memory,
-            ThreadPoolExecutor(READERS) as pool,
-        ):
+
+    def write(layer: Layer, readers: ThreadPoolExecutor) -> list[tuple[int, bytes]]:
+        """Write the map of one layer. The best-available one also gives counts and polygons."""
+        polygons: list[tuple[int, bytes]] = []
+        with storage.writing(job_path(spec.job_id, layer)) as final, MemoryFile() as memory:
             bands = 3 if layer in PHOTOS else 2
             with memory.open(**profile | {"count": bands}) as out:
-                found = pool.map(partial(read, layer=layer), tiles.values())
+                found = readers.map(partial(read, layer=layer), tiles.values())
                 for tile, (raw, land) in zip(tiles, found, strict=True):
                     data = raw if layer in PHOTOS else _clipped(raw, tile, area)
                     if layer == "forest":
@@ -158,8 +154,15 @@ def merge_rasters(spec: MergeSpec) -> MergeOutput:
                 if layer == "best":
                     polygons = severity_polygons(mosaic.read(1), mosaic.transform, spec.epsg)
                 rasterio.shutil.copy(mosaic, final, **COG_OPTIONS)
+        return polygons
+
+    # Opening a file on network storage is mostly waiting, so read several at once. The layers
+    # do not need each other, so they are written at the same time (T-9.4).
+    with ThreadPoolExecutor(READERS) as readers, ThreadPoolExecutor(len(layers)) as writers:
+        found = writers.map(partial(write, readers=readers), layers)
+        polygons = [polygon for of_layer in found for polygon in of_layer]
     return MergeOutput(
-        paths,
+        {layer: job_path(spec.job_id, layer) for layer in layers},
         {c: _areas(counts[:, :, c].sum(axis=1)) for c in CLASSES},
         polygons,
         {
