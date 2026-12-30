@@ -1,0 +1,92 @@
+# A second TerraScan for load tests, started and removed by tests/load/run.py. It has a database
+# and files of its own, so the cache is empty at the start and no other data is touched.
+# It has no sign-in and high limits. Its only port is on this computer.
+name: terrascan-load
+
+x-app: &app
+  build: {context: ../.., target: app}
+  image: terrascan:load
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+
+services:
+  db:
+    image: postgis/postgis:16-3.6@sha256:d07ce3f06f657b6516c7511412232e97174d7e9dcf4c9fe520109b682b44a201
+    environment:
+      POSTGRES_USER: terrascan
+      POSTGRES_DB: terrascan
+      POSTGRES_PASSWORD: ${LOAD_PASSWORD:?run tests/load/run.py}
+    healthcheck:
+      # With -h, because the server that prepares the database only listens on a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U terrascan"]
+      interval: 2s
+      retries: 30
+
+  setup:
+    <<: *app
+    user: root   # the new volume belongs to root, and the apps run as user 10001
+    command:
+      - sh
+      - -c
+      - >-
+        python -m alembic upgrade head && python -m terrascan.db.logins
+        && python -m terrascan.ml.register
+        && python -m terrascan.exposure.assets ${LOAD_ASSETS} && chown -R 10001 /data
+    environment:
+      CPL_TMPDIR: /tmp   # GDAL puts a large index of the roads there
+      TERRASCAN_DATABASE_URL: postgresql://terrascan:${LOAD_PASSWORD}@db:5432/terrascan
+      TERRASCAN_API_DATABASE_URL: &api postgresql://load_api:${LOAD_PASSWORD}@db:5432/terrascan
+      TERRASCAN_WORKER_DATABASE_URL: &worker postgresql://load_worker:${LOAD_PASSWORD}@db:5432/terrascan
+      TERRASCAN_STORAGE_DIR: /data
+    volumes:
+      - files:/data
+      - ../../alembic.ini:/app/alembic.ini:ro
+      - ../../data/models:/app/data/models:ro
+      - ../../data/raw/assets:/app/data/raw/assets:ro
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *app
+    command: ["python", "-m", "terrascan.api"]
+    cpus: 0.5   # as in Azure (docs/cloud.md)
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      ENV: local
+      AUTH_DISABLED: "true"
+      TERRASCAN_API_DATABASE_URL: *api
+      TERRASCAN_STORAGE_DIR: /data
+      TERRASCAN_API_HOST: 0.0.0.0
+      TERRASCAN_REQUESTS_PER_MINUTE: 1000000
+      TERRASCAN_MAP_TILES_PER_MINUTE: 1000000
+      TERRASCAN_USER_JOBS_PER_DAY: 100000
+      TERRASCAN_USER_RUNNING_JOBS: 1000
+      TERRASCAN_JOBS_PER_DAY: 100000
+    ports: ["127.0.0.1:8011:8000"]
+    volumes: ["files:/data:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=2)"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      setup: {condition: service_completed_successfully}
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "terrascan.worker"]
+    cpus: 2   # as in Azure, with 2 slots
+    mem_limit: 4g
+    memswap_limit: 4g
+    environment:
+      TERRASCAN_WORKER_DATABASE_URL: *worker
+      TERRASCAN_STORAGE_DIR: /data
+      TERRASCAN_WORKER_SLOTS: 2
+    volumes: ["files:/data"]
+    init: true
+    depends_on:
+      setup: {condition: service_completed_successfully}
+
+volumes:
+  files:
