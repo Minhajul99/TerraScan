@@ -53,9 +53,9 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-2.4** Chip exporter: optical 25-channel and radar 6-channel inputs, plus labels, per tile, for each selected fire.
 - [x] **T-2.5** Splits: NL test, 15% validation by fire and ecozone, 10 km exclusion buffer. Frozen in `config/splits.toml`.
   Done: a test asserts no fire or tile appears in two splits, and no non-NL tile is within 10 km of an NL fire.
-- [ ] **T-2.6** DVC init, Azure Blob remote, push.
+- [x] **T-2.6** DVC init, Azure Blob remote, push.
   Done: a fresh clone + `dvc pull` gives identical data.
-  Local part done: `dvc init`, `data/chips` and `data/models` tracked with a hardlink cache, MLflow runs log the chips hash. The Azure remote and push wait for the storage account (M8).
+  Local part done: `dvc init`, `data/chips` and `data/models` tracked with a hardlink cache, MLflow runs log the chips hash. On 2026-12-29 everything was pushed to a private container in Azure, and a fresh clone + `dvc pull` gave all 14,696 files back, each with the right md5 (`docs/cloud.md`).
 - [x] **T-2.7** Dataset report: fires and pixels per class per split. Gate G2 decided.
 - [x] **T-2.8** Normalisation stats from train only.
 
@@ -80,7 +80,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-4.6** ONNX export, parity test and sha256 file for both models.
 - [x] **T-4.7** Model cards (data, metrics, known limits, NBAC independence caveat).
 - [ ] **T-4.8** 50-tile regression set (validation fires) and the CI model gate.
-  Regression set and local gate done (`config/regression_tiles.csv`, `config/models.toml`). Running it in CI waits for the chips and models in Blob (T-2.6, ADR 0021).
+  Regression set and local gate done (`config/regression_tiles.csv`, `config/models.toml`). The chips and models are in Blob since 2026-12-29 (T-2.6). Open: run it in CI (ADR 0021).
 
 ## M5 Pipeline (local)
 
@@ -197,7 +197,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
   Done: `docs/reviews/security.md`. No high finding. Three smaller problems were found and fixed: the error page of Azure, no limit for the "Reasons" pictures, and two missing headers. The try from another network is still open in T-8.7.
 - [x] **T-9.8** Reproducibility audit of 3 results.
-  Done: `docs/reviews/reproducibility.md`. All three chains are complete, and all three results could be made again. Open: a second copy of the training data and MLflow.
+  Done: `docs/reviews/reproducibility.md`. All three chains are complete, and all three results could be made again. The second copy of the training data and MLflow came later the same day (T-2.6).
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
 - [ ] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
 
