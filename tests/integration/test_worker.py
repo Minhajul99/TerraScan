@@ -216,6 +216,38 @@ def test_a_live_lease_is_left_alone(live: Any) -> None:
         assert queue.reap(db) == 0
 
 
+def test_a_tile_is_reserved_for_3_minutes_and_a_merge_for_10(live: Any) -> None:
+    """Only tiles are renewed (ADR 0045), so a merge needs a lease that covers all of it."""
+    add_job(live.admin, TILES[:1])
+    left = "SELECT round(extract(epoch FROM {} - now())) FROM {}"
+    with live.worker.connect() as db:
+        worker = Worker(live.worker, "unused")
+        (task,) = queue.claim_group(db, "a", worker.lease_s)
+        assert db.scalar(text(left.format("lease_until", "job_tiles"))) == 180
+        assert queue.finish_tile(db, task, "a", output())
+        assert queue.claim_merge(db) is not None
+        assert db.scalar(text(left.format("merge_lease_until", "jobs"))) == 600
+    assert worker.reap_every_s * 3 <= worker.lease_s
+    assert loop.MERGE_TIMEOUT_S < queue.MERGE_LEASE_S
+    assert 2 * loop.EXPOSURE_TIMEOUT_MS / 1000 < queue.MERGE_LEASE_S
+
+
+def test_a_short_tile_lease_does_not_shorten_the_merge(live: Any) -> None:
+    add_job(live.admin, TILES[:1])
+    seen = []
+
+    def slow_merge(spec: MergeSpec) -> MergeOutput:
+        left = "SELECT merge_lease_until > now() + interval '9 min' FROM jobs"
+        seen.extend(rows(live.admin, left))
+        return merged(spec)
+
+    worker = Worker(
+        live.worker, "unused", run_tile=lambda *_: output(), run_merge=slow_merge, lease_s=5
+    )
+    run_until(live, worker, lambda: job_status(live) == ["succeeded"])
+    assert seen == [(True,)]
+
+
 def test_results_and_composites_are_stored_and_offered_again(live: Any) -> None:
     add_job(live.admin, TILES[:1])
     made = CachedComposite("s1", PRE, 105, "c/a.tif", None, False, PRE.end)
