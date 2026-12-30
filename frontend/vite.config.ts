@@ -17,7 +17,8 @@ export default defineConfig(({ mode }) => {
     // MapLibre alone is about 1 MB. This only moves the warning, for what we add ourselves.
     build: {
       chunkSizeWarningLimit: 1500,
-      rolldownOptions: { input: ["index.html", "privacy.html"] }, // the policy has no script
+      // Only the first page has a script.
+      rolldownOptions: { input: ["index.html", "privacy.html", "not-found.html"] },
     },
   };
 });
