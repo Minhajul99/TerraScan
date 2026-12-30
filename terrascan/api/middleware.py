@@ -61,6 +61,10 @@ class SecurityHeaders:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Referrer-Policy"] = "no-referrer"
                 headers["X-Frame-Options"] = "DENY"
+                # Browsers ignore this one without https, so also on a developer's machine.
+                headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+                # No other site can embed a map tile. The web app uses CORS, which still works.
+                headers["Cross-Origin-Resource-Policy"] = "same-origin"
                 headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
