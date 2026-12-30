@@ -59,6 +59,7 @@ Local development uses a conda env with Python 3.13, defined in [environment.yml
   - `requirements-dev.txt`: runtime + tests, lint, audit
   - `requirements-ml.txt`: runtime + training (torch, MLflow, DVC, notebooks)
   - `requirements-explain.txt`: runtime + CPU torch, only for the image of the explain service
+  - `requirements-load.txt`: Locust for the load tests, in an environment of its own (`.venv-load`)
 - `pyproject.toml` (T-0.1) holds the package and tool config (ruff, mypy, pytest), not dependencies.
 - Any existing conda env that matches `environment.yml` works. Don't create a second env if the developer already has one that matches.
 - CI and Docker images use Python 3.13 with pip, installing from the Linux-generated locks: `requirements-lock.txt` (images), `requirements-explain-lock.txt` (added to it in the explain image) and `requirements-dev-lock.txt` (CI). Regenerate a lock whenever its source requirements file changes. The command is in each lock file's header.
@@ -105,6 +106,7 @@ python -m terrascan.ml.gate build             # then: register KIND, check KIND 
 dvc status                    # do data/chips and data/models match their .dvc files?
 dvc unprotect data/models     # before writing into a tracked folder; then: dvc add data/models
 mlflow ui --backend-store-uri sqlite:///data/mlflow/mlflow.db   # localhost only, never public
+.venv-load/Scripts/python tests/load/run.py  # load tests in a stack of their own, about 12 min
 pytest                       # all tests (integration ones skip without .env)
 pytest -m integration        # only tests that need Docker services
 ruff check . && ruff format .
