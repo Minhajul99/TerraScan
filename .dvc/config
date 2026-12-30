@@ -1,4 +1,7 @@
 [core]
     analytics = false
+    remote = azure
 [cache]
     type = "hardlink,copy"
+['remote "azure"']
+    url = azure://training/dvc
