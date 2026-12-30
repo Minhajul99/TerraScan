@@ -345,7 +345,7 @@ Tile states: `pending -> claimed -> done | retry -> ... -> dead`, or `cancelled`
 **Claiming (do not hold a transaction while processing):**
 
 ```sql
-UPDATE job_tiles SET status='claimed', claimed_by=$worker, lease_until=now()+interval '10 min', attempts=attempts+1
+UPDATE job_tiles SET status='claimed', claimed_by=$worker, lease_until=now()+interval '3 min', attempts=attempts+1
 WHERE id IN (
   SELECT id FROM job_tiles
   WHERE status IN ('pending','retry') AND next_attempt_at <= now()
@@ -358,13 +358,13 @@ RETURNING *;
 - **Order:** task ids count up, so the oldest job is served first (ADR 0022).
 - **Groups:** with the oldest task, a slot takes the open tasks of the same job and year in the same square of 4 × 4 tiles. They share their downloads. A task that failed before goes alone (ADR 0032).
 - **Stopping:** workers look for stopped jobs every second and end their work. Finished tiles stay in the cache.
-- **Lease reaper:** runs every 60 s in each worker. It renews the leases of its own tasks, and resets expired `claimed` rows to `retry`, or to `dead` after 3 attempts.
+- **Lease reaper:** runs every 60 s in each worker. It renews the leases of its own tasks (3 minutes, ADR 0045), and resets expired `claimed` rows to `retry`, or to `dead` after 3 attempts.
 - **Retry:** up to 3 attempts, with waits of 30 s and 2 min between them. After that, `dead` with the error stored.
 - **Time limit:** each group runs in a process of its own, which is killed after 4 minutes without a sign of life (ADR 0023, ADR 0032).
 - **Idempotent:** deterministic blob paths, then upsert.
 - **Concurrency:** 4 groups at once in a worker, and 2 in Azure, where there is at most one worker with 4 GB (ADR 0041). A group needs about 2 GB of memory.
 - **Sleeping:** in Azure the worker runs only while there is work. The API leaves a note in a storage queue after it has stored a job, and the worker removes the notes when no job is unfinished. If the API cannot leave a note, it stops the job and answers 503 (ADR 0041).
-- **Merge trigger:** workers look for unfinished jobs without open tasks and claim them, with a lease and up to 3 attempts (ADR 0023). This includes jobs whose tiles all came from the cache.
+- **Merge trigger:** workers look for unfinished jobs without open tasks and claim them, with a lease of 10 minutes and up to 3 attempts (ADR 0023). This includes jobs whose tiles all came from the cache.
 
 ### 10.4 Caches  [ADR]
 
