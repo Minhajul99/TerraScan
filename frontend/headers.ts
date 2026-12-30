@@ -7,6 +7,7 @@ const PROFILE = "https://graph.microsoft.com"; // names, at Microsoft (ADR 0036)
 
 export interface StaticWebApp {
   globalHeaders: Record<string, string>;
+  responseOverrides: Record<string, { rewrite: string }>;
   routes: unknown[];
 }
 
