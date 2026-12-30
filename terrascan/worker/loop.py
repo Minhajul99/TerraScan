@@ -78,7 +78,7 @@ class Worker:
     storage: str
     slots: int = 4
     tile_timeout_s: float = 240.0
-    lease_s: float = queue.LEASE_S
+    lease_s: float = queue.LEASE_S  # of tiles, not of the merge
     reap_every_s: float = REAP_EVERY_S
     wake: WakeQueue | None = None  # only in Azure
     # Tests replace these. Otherwise the work happens in processes that can be killed.
@@ -200,7 +200,7 @@ class Worker:
                 logger.warning("merge failed: %s", reason[: queue.MAX_ERROR])
                 return
             with self.engine.begin() as db:
-                stored = queue.store_merge(db, task, output, self.lease_s)
+                stored = queue.store_merge(db, task, output)
             stored = stored and self._expose(task)
             for sensor, newest in (("s1", task.s1_newest), ("s2", task.s2_newest)):
                 if newest is not None:
@@ -295,7 +295,7 @@ class Worker:
         started = {}
         while free > 0:
             with self.engine.begin() as db:
-                merge = queue.claim_merge(db, self.lease_s)
+                merge = queue.claim_merge(db)
             if merge is None:
                 break
             started[pool.submit(self.merge, merge)] = merge.job_id
