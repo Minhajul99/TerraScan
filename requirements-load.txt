@@ -1,0 +1,6 @@
+# Load tests (spec §13, tests/load). In an environment of its own, not in CI:
+#
+#   python -m venv .venv-load
+#   .venv-load/Scripts/pip install -r requirements-load.txt     (Linux: .venv-load/bin/pip)
+
+locust~=2.48.0
