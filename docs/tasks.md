@@ -190,7 +190,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: `docs/reviews/load.md`, with `tests/load/run.py`. All targets are met on one computer with the limits of Azure: 73 s for 100 km² with nothing cached, and 1.7 s for the same request again.
   The target of 2 s counts only while the worker is awake (ADR 0041). In Azure a repeat request to a sleeping worker took 47 s on 2026-12-29.
   Open: the check of the map tiles in a browser (Playwright) does not exist yet.
-- [ ] **T-9.5** Cloud fault test: kill a worker replica mid-job.
+- [x] **T-9.5** Cloud fault test: kill a worker replica mid-job.
+  Done: `docs/reviews/cloud-fault.md`. The worker was killed while it held 13 of 25 squares. Azure started it again, and no square was lost. The map waited about 10 minutes for the reserved squares.
 - [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
   Done: all four run in `ci.yml`, and pass.
 - [ ] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
