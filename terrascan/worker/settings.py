@@ -43,7 +43,8 @@ class WorkerSettings(WakeSettings):
     database_url: SecretStr = Field(validation_alias="TERRASCAN_WORKER_DATABASE_URL")
     database_host: str | None = Field(default=None, validation_alias="TERRASCAN_DATABASE_HOST")
     slots: int = Field(default=4, ge=1, le=16, validation_alias="TERRASCAN_WORKER_SLOTS")
-    # A tile must end before its lease does, or two workers do the same work.
+    # Without a sign of life for this long, a group of tiles is killed (ADR 0032). It can be
+    # longer than the lease of a tile, because the worker renews that.
     tile_timeout_s: float = Field(default=240, le=500, validation_alias="TERRASCAN_TILE_TIMEOUT_S")
 
     def sqlalchemy_url(self) -> URL:
