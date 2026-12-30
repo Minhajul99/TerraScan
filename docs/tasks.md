@@ -196,7 +196,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: all four run in `ci.yml`, and pass.
 - [x] **T-9.7** ZAP baseline scan and a security review against spec §15.10.
   Done: `docs/reviews/security.md`. No high finding. Three smaller problems were found and fixed: the error page of Azure, no limit for the "Reasons" pictures, and two missing headers. The try from another network is still open in T-8.7.
-- [ ] **T-9.8** Reproducibility audit of 3 results.
+- [x] **T-9.8** Reproducibility audit of 3 results.
+  Done: `docs/reviews/reproducibility.md`. All three chains are complete, and all three results could be made again. Open: a second copy of the training data and MLflow.
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
 - [ ] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
 
