@@ -478,7 +478,7 @@ Every owned resource returns 404 to a non-owner.
 
 **Limits (configurable):**
 
-- Per user: 10 jobs in 24 hours, 2 running at once, 60 requests/min. Map tiles have their own limit of 1,200/min (ADR 0023).
+- Per user: 10 jobs in 24 hours, 2 running at once, 60 requests/min. Map tiles have their own limit of 1,200/min (ADR 0023). One explanation at a time (429 `one_at_a_time`).
 - Global: 20 jobs in 24 hours (ADR 0034). Over the limit returns 429 `daily_limit`.
 - The database stops an API query after 10 seconds. The answer is 503 `too_slow` (ADR 0026).
 
@@ -537,7 +537,7 @@ Security is a v1 requirement. A rule here may only be relaxed with an ADR.
 - SSE uses a fetch-based client with the `Authorization` header. Tokens never go in URLs.
 - Rate and daily limits are enforced before any compute.
 - Errors never include stack traces, SQL or paths.
-- Static Web App headers: CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`. They are in `frontend/staticwebapp.config.json`.
+- Static Web App headers: CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`. They are in `frontend/staticwebapp.config.json`. Unknown addresses show a page of ours, because the one of Azure has none of these headers. The API sends HSTS and `Cross-Origin-Resource-Policy` too.
 
 ### 15.4 Map tiles and storage
 
