@@ -488,7 +488,7 @@ Every owned resource returns 404 to a non-owner.
 |-------------|--------|-------|
 | Max area | 500 km² | Tests |
 | 100 km² job, cold cache | < 5 min p50 | Locust + timings (risk: §10.7) |
-| Repeat request | < 2 s | Locust |
+| Repeat request | < 2 s, while the worker is awake (ADR 0041) | Locust |
 | Concurrent jobs | ≥ 10 queued without loss | Locust |
 | Map layers | First tiles < 2 s | Playwright |
 | No job lost | Every task ends `done` or `dead` | Integration test with killed workers |
