@@ -55,3 +55,4 @@ Rules:
 | [0043](0043-deleting-an-account.md) | Deleting an account | Proposed |
 | [0044](0044-public-privacy-policy.md) | A public privacy policy | Proposed |
 | [0045](0045-shorter-tile-lease.md) | A tile is reserved for 3 minutes | Proposed |
+| [0046](0046-model-check-in-the-ci.md) | The CI checks the registered models | Proposed |
