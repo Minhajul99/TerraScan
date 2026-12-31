@@ -1,13 +1,34 @@
 # Is a new optical model worth it?
 
-- Date: 2026-12-30
-- Task: T-9.10
-- Fires: the 50 validation fires (844 squares). No test fire was used, Kingston included.
+- Date: 2026-12-30 (trials), 2026-12-31 (new model)
+- Tasks: T-9.10 and T-9.11
+- Fires: the trials used the 50 validation fires (844 squares) and no test fire. The finished model was scored once on the 43 test fires.
 - Code: [t-9.10-optical-trials.ipynb](../../notebooks/t-9.10-optical-trials.ipynb)
 
-## Decision
+## Outcome
 
-**Yes: train the optical model again with milder class weights.** The gain is small but holds for two different random starts, and the map shows less false Low.
+**The live model stays.** We trained a new one with milder class weights. It was better on the validation fires, but worse on the test fires:
+
+| | Live model | New model |
+|---|---|---|
+| Validation mIoU | 0.620 | **0.629** |
+| Test mIoU | **0.567** | 0.547 |
+| Test IoU: Unburned, Low, Moderate, High | 0.946, 0.297, 0.524, 0.502 | 0.957, 0.282, 0.515, 0.436 |
+| Test, Low in the map / in the labels | 2.17 | 2.11 |
+| Kingston mIoU | **0.421** | 0.350 |
+
+- **The rule was set before the training:** live only if the test score is not worse. The new model also misses the target of the spec (0.55) and scores below the Random Forest (0.558).
+- **It finds less High:** 55% of it, against 68% for the live model. The false Low that we wanted to remove is nearly unchanged on the test fires.
+- **Fire by fire it is no clear loss:** it is better on 27 of 43 fires (Wilcoxon test, p = 0.29), but much worse on some, mostly from 2025.
+- **What we learn:** a gain of 0.01 on the validation fires does not carry over to Newfoundland and Labrador. More trials of this size are not worth the time. Choosing among the other trials by their test score would be tuning on the test fires, so we did not score them.
+
+The new model is MLflow run `c73da66889a14756982310ed6c83faee`, trained from commit `2141835`. The test is run `0de8dd37bd59452bb94b974adde13035`.
+
+The rest of this page is from before the training.
+
+## Decision after the trials
+
+**Train the optical model again with milder class weights.** The gain is small but holds for two different random starts, and the map shows less false Low.
 
 **Large training crops are not needed.** The M6 review expected them to help. They did not.
 
@@ -53,5 +74,5 @@ The middle columns are the extra changes at square edges. They nearly disappear,
 
 ## Next steps
 
-1. **T-9.11:** `python -m terrascan.ml.train optical --epochs 30 --patience 30 --dice-weight 2.0 --class-weight-power 0.5`, from a clean tree. Then the test scores once, and the gate. It goes live only if the test score is not worse than that of the live model.
+1. **T-9.11 (done, see Outcome):** `python -m terrascan.ml.train optical --epochs 30 --patience 30 --dice-weight 2.0 --class-weight-power 0.5`, from a clean tree. Then the test scores once, and the gate. It goes live only if the test score is not worse than that of the live model.
 2. **T-9.12:** decide on the 512 pixel input. First measure how much longer a map takes.
