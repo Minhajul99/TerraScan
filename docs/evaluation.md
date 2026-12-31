@@ -81,7 +81,7 @@ The app uses the optical map wherever there is a clear view, and radar only for 
 | Fixed dNBR thresholds | 0.479 |
 | U-Net (in use) | 0.421 |
 
-**For severity, our model is the worst of the three here.** It shows well where the ground burned, but whole squares that are Moderate or High in the label come out as Low. The straight edges in the picture show that this happens square by square. A model with milder class weights gives less Low on the validation fires ([trials](reviews/optical-trials.md)), but it is not in use yet. Radar does well here: mIoU 0.809, against 0.259 for the threshold.
+**For severity, our model is the worst of the three here.** It shows well where the ground burned, but whole squares that are Moderate or High in the label come out as Low. The straight edges in the picture show that this happens square by square. We tried to fix this with a newly trained model. It was better on the validation fires but worse on the test fires, so it is not in use ([trials](reviews/optical-trials.md)). Radar does well here: mIoU 0.809, against 0.259 for the threshold.
 
 **The first maps:** an image from day 12 gives a map that finds 57% of the burned ground. On day 15 it is 79%, and on day 30 it is 99%. Part of the ground burned only after the first images.
 
@@ -121,7 +121,7 @@ None of five fires is back at the level of the forest nearby, not even the oldes
 - **Season:** the models were trained on summer images only.
 - **Severity:** too much Low, and visible edges between squares.
 - **Buildings:** a pixel is 10 m wide, and building data may be old or missing. Many houses next to burned ground survive.
-- **Choice of the model:** the ten training runs were nearly equal. Another choice among them would have scored about the same.
+- **Choice of the model:** the ten training runs scored nearly the same on the validation fires. That does not mean they are equal here: a later model was 0.01 better on validation and 0.02 worse on the test fires. So small differences in this report mean little.
 
 ## How to repeat it
 
