@@ -14,7 +14,7 @@ pytest.importorskip("segmentation_models_pytorch")
 from terrascan.ml import evaluate, models, sweep  # noqa: E402
 from terrascan.ml.export import export_onnx, parity  # noqa: E402
 from terrascan.ml.onnx_model import ModelHashError, OnnxModel, pad_tile  # noqa: E402
-from terrascan.ml.train import TrainConfig, make_loss, parse  # noqa: E402
+from terrascan.ml.train import TrainConfig, make_loss, milder, parse  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -104,3 +104,19 @@ def test_sweep_changes_one_setting_at_a_time() -> None:
 def test_train_arguments() -> None:
     config = parse(["radar", "--epochs", "3", "--learning-rate", "0.001", "--max-train-tiles", "5"])
     assert config == TrainConfig("radar", epochs=3, learning_rate=0.001, max_train_tiles=5)
+
+
+def test_milder_class_weights_keep_their_order() -> None:
+    weights = [0.0, 0.25, 4.0]
+    assert milder(weights, 1.0) == weights
+    assert milder(weights, 0.5) == [0.0, 0.5, 2.0]
+    assert milder(weights, 0.0) == [0.0, 1.0, 1.0]  # no class weights, and Ignore still counts 0
+
+
+def test_a_run_from_before_a_setting_existed_counts_as_its_default() -> None:
+    config = TrainConfig("optical", epochs=5)
+    old = sweep.config_key(config)
+    del old["class_weight_power"]
+    assert sweep.is_run_of(old, config)
+    assert not sweep.is_run_of(old, TrainConfig("optical", epochs=5, class_weight_power=0.5))
+    assert not sweep.is_run_of(old, TrainConfig("optical", epochs=6))
