@@ -26,7 +26,7 @@ Everything is in the resource group `rg-terrascan`, in the directory of the subs
 | `id-terrascan-worker` | Storage Blob Data Contributor | Storage Queue Data Message Processor | member of `terrascan_worker` |
 | `id-terrascan-explain` | Storage Blob Data Reader | none | none |
 
-The roles are given on the container `terrascan` and on the queue `wake`, not on the whole account. None of these identities has a role on the container `training`.
+The roles are given on the container `terrascan` and on the queue `wake`, not on the whole account. None of these identities has a role on the container `training`. `id-terrascan-ci` has only that one, see below.
 
 **Check:** Storage account > Containers > `terrascan` > Access Control (IAM) > Role assignments. The API and explain must not be under Contributor.
 
@@ -48,7 +48,7 @@ The roles are given on the container `terrascan` and on the queue `wake`, not on
 
 ### Training data
 
-The container `training` holds the second copy of the training tiles and models (`dvc/`, 16.6 GB in the tier Cool) and of MLflow (`mlflow/`). Only the developer has a role on it: Storage Blob Data Contributor, on this container alone.
+The container `training` holds the second copy of the training tiles and models (`dvc/`, 16.6 GB in the tier Cool) and of MLflow (`mlflow/`). Two have a role on it, on this container alone: the developer (Storage Blob Data Contributor) and `id-terrascan-ci` (Storage Blob Data Reader).
 
 In a fresh clone, with the packages of `requirements-ml.txt`:
 
@@ -141,7 +141,20 @@ The deployment token can replace the website. It is a secret. The workflow asks 
 | GitHub | Variables | `VITE_API_URL` and the three `VITE_AUTH_` values of `frontend/.env.example` |
 | GitHub | Ruleset `main` | No deletion and no force push |
 
-**Check:** in GitHub, the repository has no secret except the three above. In Azure, the identity has one role and one federated credential.
+**Check:** in GitHub, the repository has no secrets except those of the environments `production` and `models`. In Azure, each identity has one role and one federated credential.
+
+### Model check in the CI
+
+[ADR 0046](adr/0046-model-check-in-the-ci.md) says why.
+
+| Where | Setting | Value |
+|---|---|---|
+| Azure | Identity | `id-terrascan-ci`, used by no app |
+| Azure | Its federated credential | This repository with the environment `models`, audience `api://AzureADTokenExchange` |
+| Azure | Its only role, on the container `training` | Storage Blob Data Reader |
+| GitHub | Environment `models` | Only the branch `main`. Secrets: `AZURE_CLIENT_ID` (of `id-terrascan-ci`), `AZURE_TENANT_ID`, `TRAINING_URL` (`https://<account>.blob.core.windows.net/training`) |
+
+### Going back and changing the database
 
 **To go back:** Actions > Deploy > Run workflow, with the 40 characters of an older commit of `main`.
 
