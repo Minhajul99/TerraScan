@@ -295,7 +295,7 @@ All test fires are in NL.
 
 Ignore pixels are left out. A labelled pixel without a prediction counts as a miss. Mean IoU averages the classes that occur (ADR 0020).
 
-**CI model gate:** a fixed 50-tile regression set, drawn from validation fires and never from test fires. CI fails if mIoU drops by more than 0.01 against the registered model in `config/models.toml` (ADR 0021).
+**CI model gate:** a fixed 50-tile regression set, drawn from validation fires and never from test fires. On `main`, CI scores the models of `config/models.toml` again. It fails if a score is not the registered one, or is more than 0.01 below the model that was registered before (ADR 0021, ADR 0046).
 
 ### 9.2 Label quality check
 
