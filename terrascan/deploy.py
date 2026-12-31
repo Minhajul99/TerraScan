@@ -93,7 +93,7 @@ def hide(secret: str) -> str:
     return secret
 
 
-def azure_token(env: Mapping[str, str], send: Send = send) -> str:
+def azure_token(env: Mapping[str, str], send: Send = send, service: str = AZURE) -> str:
     """GitHub says who we are, and Azure accepts that. There is no password (spec §15.6)."""
     url = f"{env['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={quote(AUDIENCE, safe='')}"
     bearer = {"Authorization": f"Bearer {env['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"}
@@ -105,7 +105,7 @@ def azure_token(env: Mapping[str, str], send: Send = send) -> str:
         "client_id": env["AZURE_CLIENT_ID"],
         "client_assertion": hide(answer.json()["value"]),
         "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-        "scope": f"{AZURE}/.default",
+        "scope": f"{service}/.default",
     }
     login = f"https://login.microsoftonline.com/{env['AZURE_TENANT_ID']}/oauth2/v2.0/token"
     answer = send("POST", login, None, urlencode(form).encode())
