@@ -79,8 +79,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-4.5** Test-set evaluation on NL fires for all models. Gates G3 and G4 decided.
 - [x] **T-4.6** ONNX export, parity test and sha256 file for both models.
 - [x] **T-4.7** Model cards (data, metrics, known limits, NBAC independence caveat).
-- [ ] **T-4.8** 50-tile regression set (validation fires) and the CI model gate.
-  Regression set and local gate done (`config/regression_tiles.csv`, `config/models.toml`). The chips and models are in Blob since 2026-12-29 (T-2.6). Open: run it in CI (ADR 0021).
+- [x] **T-4.8** 50-tile regression set (validation fires) and the CI model gate.
+  Regression set and local gate done (`config/regression_tiles.csv`, `config/models.toml`). The CI scores both registered models again on every push to `main`, and nothing is deployed if one of them got worse (ADR 0046).
 
 ## M5 Pipeline (local)
 
