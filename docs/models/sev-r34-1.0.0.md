@@ -43,8 +43,8 @@ Test = the 43 NL fires. Mean IoU averages the four classes. A labelled pixel wit
 | Model | Test mIoU | Validation mIoU | Kingston (`2025_684`) mIoU |
 |---|---|---|---|
 | **sev-r34-1.0.0** | **0.567** | **0.620** | 0.421 |
-| Random Forest on the 25 features | 0.558 | 0.535 | not logged |
-| Initial dNBR thresholds | 0.483 | 0.448 | **0.479** |
+| Random Forest on the 25 features | 0.558 | 0.535 | **0.552** |
+| Initial dNBR thresholds | 0.483 | 0.448 | 0.479 |
 
 Gate G3 (beat both baselines on the test fires) passes. The spec target of mIoU ≥ 0.55 is met. The margin over the Random Forest is small (0.009).
 
@@ -73,7 +73,7 @@ The model beats the dNBR baseline on 35 of the 43 test fires.
 
 ## Known limits
 
-- **Kingston is worse than the dNBR baseline.** On the Kingston fire the model scores 0.421 against 0.479 for dNBR thresholds. Most of the gap is in High (IoU 0.367 against 0.589): the model calls much of the High area Moderate. Across all test fires, 23% of High pixels are predicted Moderate. Kingston results should be read with this in mind, and the M4 review should look into the cause.
+- **Kingston is worse than both baselines.** On the Kingston fire the model scores 0.421, against 0.479 for dNBR thresholds and 0.552 for the Random Forest. Most of the gap is in High (IoU 0.367 against 0.589): the model calls much of the High area Moderate. Across all test fires, 23% of High pixels are predicted Moderate. Kingston results should be read with this in mind, and the M4 review should look into the cause.
 - **Low is the weakest class** (IoU 0.297). Low and Moderate are often swapped. Low is also the rarest class in training (4.7% of pixels).
 - **NBAC is not independent ground truth.** NBAC perimeters are partly mapped from satellite burn indices, and the labels themselves are dNBR classes. Agreement with the labels is not proof of agreement with conditions on the ground (spec §6.3). The hand check of 300 label pixels (spec §9.2, T-3.6) has not been scored yet. Its agreement rate goes here once it is.
 - **Test fires come from two ecozones only.** The NL test fires are in the Boreal Shield (14) and the Taiga Shield (29). The test scores say little about other ecozones.
