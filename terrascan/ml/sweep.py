@@ -9,7 +9,7 @@ the one with the best validation mIoU, never a test score.
 """
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from typing import Any
 
@@ -48,6 +48,12 @@ def config_key(config: TrainConfig) -> dict[str, str]:
     return {k: str(v) for k, v in asdict(config).items()}
 
 
+def is_run_of(params: Mapping[str, str], config: TrainConfig) -> bool:
+    """Whether a run in MLflow had these settings. A setting it does not know had its default."""
+    known = config_key(TrainConfig(config.kind)) | dict(params)
+    return all(known[k] == v for k, v in config_key(config).items())
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - trains models
     import mlflow
 
@@ -67,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - train
     results = []
     for config in sweep_configs(args.kind, args.epochs):
         key = config_key(config)
-        previous = [r for r in done if all(r.data.params.get(k) == v for k, v in key.items())]
+        previous = [r for r in done if is_run_of(r.data.params, config)]
         if previous:
             run = previous[0]
             results.append(
