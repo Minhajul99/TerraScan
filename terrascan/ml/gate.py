@@ -3,18 +3,24 @@
     python -m terrascan.ml.gate build                 # choose the 50 tiles, once
     python -m terrascan.ml.gate register optical      # record the exported model's score
     python -m terrascan.ml.gate check optical FILE    # fail if FILE scores > 0.01 lower
+    python -m terrascan.ml.gate ci                    # both registered models, in GitHub
 
 The tiles come from validation fires only, never test fires. config/models.toml holds, per
 model, its version, the sha256 of its ONNX file and its regression mIoU.
+
+`ci` gets the tiles and models from Azure. It scores each registered model again. The score must
+be the one in config/models.toml, and at most 0.01 below the model that was registered before.
 """
 
 import argparse
 import csv
 import hashlib
+import os
+import subprocess
 import sys
 import tomllib
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from terrascan.ml.metrics import Confusion
@@ -23,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[2]
 REGRESSION_FILE = ROOT / "config" / "regression_tiles.csv"
 REGISTRY_FILE = ROOT / "config" / "models.toml"
 REGRESSION_TILES = 50
+STATS_FILE = ROOT / "config" / "normalisation.json"
 MAX_DROP = 0.01
+ROUNDING = 0.0005  # another processor may round the last digits differently
 SEED = "terrascan-regression-1"
 
 
@@ -49,6 +57,25 @@ def choose_regression(
 def gate_passes(registered: float, candidate: float) -> bool:
     """A candidate may score at most MAX_DROP below the registered model."""
     return candidate >= registered - MAX_DROP
+
+
+def problem(
+    entry: Mapping[str, str | float], before: Mapping[str, str | float] | None, score: float
+) -> str | None:
+    """Why a registered model may not go live, or None. before is the model it replaced."""
+    registered = float(entry["regression_mIoU"])
+    if not abs(score - registered) <= ROUNDING:  # also true for NaN
+        return f"scores {score:.4f}, but config/models.toml says {registered:.4f}"
+    if before is not None and not gate_passes(float(before["regression_mIoU"]), score):
+        return f"scores {score:.4f}, more than {MAX_DROP} below {before['version']}"
+    return None
+
+
+def replaced(
+    entry: Mapping[str, str | float], older: Iterable[Mapping[str, str | float]]
+) -> Mapping[str, str | float] | None:
+    """The newest older entry with another model file. Edits of the other fields do not count."""
+    return next((o for o in older if o["onnx_sha256"] != entry["onnx_sha256"]), None)
 
 
 def write_registry(path: Path, entries: Mapping[str, Mapping[str, str | float]]) -> None:
@@ -78,7 +105,6 @@ def regression_miou(kind: str, onnx_path: Path, sha256: str) -> float:  # pragma
     from terrascan.ml.dataset import load_chip
     from terrascan.ml.normaliser import Normaliser
     from terrascan.ml.onnx_model import OnnxModel
-    from terrascan.ml.train import STATS_FILE
 
     model = OnnxModel(onnx_path, sha256)
     normaliser = Normaliser.from_file(STATS_FILE, kind)  # type: ignore[arg-type]
@@ -93,17 +119,79 @@ def regression_miou(kind: str, onnx_path: Path, sha256: str) -> float:  # pragma
     return confusion.mean_iou()
 
 
+def old_registries() -> list[dict[str, dict[str, str | float]]]:  # pragma: no cover - git
+    """Every version of config/models.toml in the history, the newest first."""
+
+    def git(*args: str) -> str:
+        done = subprocess.run(  # noqa: S603 - fixed arguments, no user input
+            ["git", *args],  # noqa: S607
+            cwd=ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        )
+        return done.stdout
+
+    name = REGISTRY_FILE.relative_to(ROOT).as_posix()
+    commits = git("log", "--format=%H", "--diff-filter=AM", "--", name).split()
+    return [tomllib.loads(git("show", f"{commit}:{name}")) for commit in commits]
+
+
+def ci() -> bool:  # pragma: no cover - needs Azure
+    """Score both registered models with files from Azure. Needs no torch."""
+    from terrascan import deploy
+    from terrascan.ml.onnx_model import sha256_of
+    from terrascan.ml.remote import RemoteError, fetch
+
+    # TRAINING_URL: https://<account>.blob.core.windows.net/<container>
+    base = os.environ["TRAINING_URL"].rstrip("/") + "/dvc/"
+    # TRAINING_TOKEN is for a try on your own computer. GitHub has none and logs in.
+    token = os.environ.get("TRAINING_TOKEN") or deploy.azure_token(
+        os.environ, service="https://storage.azure.com"
+    )
+    headers = {"Authorization": f"Bearer {token}", "x-ms-version": "2023-11-03"}
+
+    def read(path: str) -> bytes:
+        answer = deploy.send("GET", base + path, headers)
+        if answer.status != 200:
+            raise RemoteError(f"Azure answered {answer.status} for {path}")
+        return answer.body
+
+    registry, history = read_registry(), old_registries()
+    with REGRESSION_FILE.open(encoding="utf-8") as file:
+        tiles = [f"labels-v1/{r['fire']}/{r['tile']}.npz" for r in csv.DictReader(file)]
+    models = [f"onnx/{entry['version']}.onnx" for entry in registry.values()]
+    new = fetch(read, ROOT / "data" / "chips.dvc", tiles)
+    new += fetch(read, ROOT / "data" / "models.dvc", models)
+    print(f"{len(tiles)} tiles and {len(models)} models, {new} of them from Azure")
+    good = True
+    for kind, entry in registry.items():
+        path = ROOT / "data" / "models" / "onnx" / f"{entry['version']}.onnx"
+        if sha256_of(path) != entry["onnx_sha256"]:
+            wrong: str | None = "is not the file in config/models.toml"
+        else:
+            score = regression_miou(kind, path, str(entry["onnx_sha256"]))
+            before = replaced(entry, (r[kind] for r in history if kind in r))
+            wrong = problem(entry, before, score)
+        print(f"{entry['version']}: {wrong or f'pass, {score:.4f}'}")
+        good = good and wrong is None
+    return good
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs chips
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("step", choices=["build", "register", "check", "ci"])
+    parser.add_argument("kind", nargs="?", choices=["optical", "radar"])
+    parser.add_argument("candidate", nargs="?", type=Path)
+    args = parser.parse_args(argv)
+    if args.step == "ci":
+        sys.exit(0 if ci() else 1)
+
     from terrascan.labels import splits
     from terrascan.ml.export import ONNX_DIR
     from terrascan.ml.models import VERSIONS
     from terrascan.ml.onnx_model import sha256_of
 
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("step", choices=["build", "register", "check"])
-    parser.add_argument("kind", nargs="?", choices=["optical", "radar"])
-    parser.add_argument("candidate", nargs="?", type=Path)
-    args = parser.parse_args(argv)
     if args.step == "build":
         validation: dict[str, list[str]] = defaultdict(list)
         for t in splits.read_tiles():
