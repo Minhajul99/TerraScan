@@ -199,11 +199,15 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-9.8** Reproducibility audit of 3 results.
   Done: `docs/reviews/reproducibility.md`. All three chains are complete, and all three results could be made again. The second copy of the training data and MLflow came later the same day (T-2.6).
 - [ ] **T-9.9** Practitioner feedback written up, with changes decided.
-- [ ] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
+- [x] **T-9.10** Optical model: decide whether to retrain it, for example on larger crops, against square edges and too much Low (M6 review). Choose on validation fires only.
+  Decided: retrain with milder class weights, not with larger crops (`docs/reviews/optical-trials.md`).
+- [ ] **T-9.11** Train the optical model with milder class weights, score it once on the test fires, and put it live if it is not worse than `sev-r34-1.0.0`.
+- [ ] **T-9.12** Square edges: decide whether the optical model gets 512 instead of 320 pixels per square. Measure the time of a map first. Changes the spec (§4, §7.6) and needs an ADR.
 
 ## M10 Deliverables
 
-- [ ] **T-10.1** Evaluation report: model metrics, baselines, label check, Kingston case study, time to first estimate, limits.
-- [ ] **T-10.2** README with the architecture diagram, setup and a live link.
+- [x] **T-10.1** Evaluation report: model metrics, baselines, label check, Kingston case study, time to first estimate, limits.
+  `docs/evaluation.md`. It says that the label check is missing. Add its result once T-3.6 is scored.
+- [x] **T-10.2** README with the architecture diagram, setup and a live link.
 - [ ] **T-10.3** 3–5 minute demo video.
 - [ ] **T-10.4** Final ADR review.
