@@ -40,10 +40,16 @@ class TrainConfig:
     learning_rate: float = 3e-4
     weight_decay: float = 1e-4
     dice_weight: float = 1.0
+    class_weight_power: float = 1.0  # 1: full class weights, 0.5: milder, 0: none (T-9.10)
     patience: int = 8  # epochs without a better validation mIoU before stopping
     workers: int = 6
     seed: int = 0
     max_train_tiles: int | None = None  # for quick trial runs only
+
+
+def milder(class_weights: Sequence[float], power: float) -> list[float]:
+    """The class weights to a power below 1, so rare classes count less. Ignore stays 0."""
+    return [0.0, *(float(w**power) for w in class_weights[1:])]
 
 
 def make_loss(
@@ -121,7 +127,8 @@ def train(config: TrainConfig) -> dict[str, Any]:  # pragma: no cover - needs ch
     valid_loader = DataLoader(valid_set, shuffle=False, **loader_args)
 
     model = build_model(config.kind).to(device)
-    loss_fn = make_loss(stats["class_weights"][config.kind], n_classes, config.dice_weight, device)
+    class_weights = milder(stats["class_weights"][config.kind], config.class_weight_power)
+    loss_fn = make_loss(class_weights, n_classes, config.dice_weight, device)
     optimiser = torch.optim.AdamW(
         model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
