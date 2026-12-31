@@ -1,6 +1,6 @@
 # CI: the same checks as your laptop, run by GitHub on every push and PR.
-# Four jobs run in parallel: lint, test, frontend, audit.
-# When all four pass on main, images builds the two images and pushes them to GHCR.
+# Four jobs run in parallel: lint, test, frontend, audit. On main there is a fifth one, model.
+# When all of them pass on main, images builds the two images and pushes them to GHCR.
 
 name: CI
 
@@ -192,11 +192,49 @@ jobs:
         working-directory: frontend
 
   # ===========================================================================
+  # model: scores the two registered models again on 50 tiles (spec §9.1, ADR 0046).
+  # The environment "models" accepts only the branch main. Its identity can read the training
+  # data in Azure and nothing else.
+  # ===========================================================================
+  model:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: models
+    permissions:
+      contents: read
+      id-token: write      # log in to Azure without a password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # to find the model that was registered before
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev-lock.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev-lock.txt
+          pip install --no-deps -e .
+
+      - name: Check the models
+        run: python -m terrascan.ml.gate ci
+        env:
+          # Not passwords. As secrets they are hidden in the public logs.
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          TRAINING_URL: ${{ secrets.TRAINING_URL }}
+
+  # ===========================================================================
   # images: build, try, scan and push the two images of the Dockerfile (ADR 0040).
   # Only on main, and only after every other job has passed.
   # ===========================================================================
   images:
-    needs: [lint, test, frontend, audit]
+    needs: [lint, test, frontend, audit, model]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
