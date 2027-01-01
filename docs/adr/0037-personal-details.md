@@ -1,6 +1,6 @@
 # ADR 0037: Personal details that a user may add
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Spec: §11, §12, §15.2, §15.5, §15.7
 - Changes: [ADR 0034](0034-accounts-and-sign-in.md) and [ADR 0036](0036-profile-kept-at-microsoft.md), which said that our database has only an account number
