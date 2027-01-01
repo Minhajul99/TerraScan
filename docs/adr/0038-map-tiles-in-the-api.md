@@ -1,6 +1,6 @@
 # ADR 0038: The API draws the map tiles
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Spec: §10.6, §12, §15.4, §15.9
 - Changes: the use of TiTiler in [ADR 0007](0007-azure-container-apps.md), [ADR 0013](0013-security-baseline.md) and [ADR 0023](0023-local-pipeline.md)
