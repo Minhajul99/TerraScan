@@ -215,6 +215,6 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   `docs/evaluation.md`. It says that the label check is missing. Add its result once T-3.6 is scored.
 - [x] **T-10.2** README with the architecture diagram, setup and a live link.
 - [ ] **T-10.3** 3–5 minute demo video.
-  Recorded with `frontend/demo/record.mjs`: 3 min 44 s of the real app, with captions and no sound. Buildings are not marked in it, because likely affected buildings are never public (spec §15.5). Open: publish it, and link it in the README.
+  Recorded with `frontend/demo/record.mjs` and `voice.py`: 3 min 27 s of the real app, with captions and a computer voice. Buildings are not marked in it, because likely affected buildings are never public (spec §15.5). Open: publish it, and link it in the README.
 - [x] **T-10.4** Final ADR review.
   Done: all 46 records were compared with the code and the spec, and are accepted. Notes point to later changes, and outdated sentences are corrected.
