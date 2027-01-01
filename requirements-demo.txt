@@ -1,0 +1,4 @@
+# The voice of the demo video (frontend/demo/voice.py), in an environment of its own.
+# Nothing in the app needs these packages.
+edge-tts~=7.4
+imageio-ffmpeg~=0.6
