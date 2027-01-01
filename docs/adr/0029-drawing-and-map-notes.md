@@ -1,6 +1,6 @@
 # ADR 0029: Drawing an area, and what the map tells
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Spec: §3 (main flow), §10.1 (area checks)
 - Builds on: [ADR 0025](0025-frontend-tools-and-basemap.md)
