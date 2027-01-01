@@ -189,7 +189,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-9.4** Locust scenarios for each NFR (spec §13).
   Done: `docs/reviews/load.md`, with `tests/load/run.py`. All targets are met on one computer with the limits of Azure: 73 s for 100 km² with nothing cached, and 1.7 s for the same request again.
   The target of 2 s counts only while the worker is awake (ADR 0041). In Azure a repeat request to a sleeping worker took 47 s on 2026-12-29.
-  Open: the check of the map tiles in a browser (Playwright) does not exist yet.
+  In a browser, the main flow test (`frontend/e2e/main.spec.ts`) checks that the first map tile comes within 2 s.
 - [x] **T-9.5** Cloud fault test: kill a worker replica mid-job.
   Done: `docs/reviews/cloud-fault.md`. The worker was killed while it held 13 of 25 squares. Azure started it again, and no square was lost. The map waited about 10 minutes for the reserved squares.
 - [x] **T-9.6** Security scans in CI: `pip-audit`, `npm audit`, Trivy, waivers file. (Start the audits as soon as dependencies land.)
@@ -212,5 +212,6 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   `docs/evaluation.md`. It says that the label check is missing. Add its result once T-3.6 is scored.
 - [x] **T-10.2** README with the architecture diagram, setup and a live link.
 - [ ] **T-10.3** 3–5 minute demo video.
+  Recorded with `frontend/demo/record.mjs`: 3 min 44 s of the real app, with captions and no sound. Buildings are not marked in it, because likely affected buildings are never public (spec §15.5). Open: publish it, and link it in the README.
 - [x] **T-10.4** Final ADR review.
   Done: all 46 records were compared with the code and the spec, and are accepted. Notes point to later changes, and outdated sentences are corrected.
