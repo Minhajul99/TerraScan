@@ -1,6 +1,6 @@
 # ADR 0040: Public images on GHCR, scanned before the push
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Spec: §15.8
 - Changes: the rule for scan findings in §15.8, for packages in the images
