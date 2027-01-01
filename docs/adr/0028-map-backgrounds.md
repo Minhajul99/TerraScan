@@ -1,6 +1,6 @@
 # ADR 0028: Plain, street and satellite backgrounds
 
-- Status: Proposed
+- Status: Accepted. The first background is changed by [ADR 0029](0029-drawing-and-map-notes.md).
 - Date: 2026-12-24
 - Spec: §15.3 (headers)
 - Builds on: [ADR 0025](0025-frontend-tools-and-basemap.md), [ADR 0027](0027-results-in-the-web-app.md)
