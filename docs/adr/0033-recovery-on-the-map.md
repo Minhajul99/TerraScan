@@ -1,6 +1,6 @@
 # ADR 0033: Recovery on the map
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Spec: §8.4, §10.5, §10.6, §11, §12
 - Builds on: [ADR 0024](0024-exposure-and-recovery.md), [ADR 0027](0027-results-in-the-web-app.md)
