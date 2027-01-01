@@ -1,6 +1,6 @@
 # ADR 0019: Training chips, split details and statistics
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Spec: §6.4 (splits), §6.5 (versioning), §7.3 and §7.4 (model inputs)
 - Builds on: [ADR 0010](0010-tile-grid-and-crs.md), [ADR 0012](0012-data-splits.md), [ADR 0017](0017-fire-selection.md), [ADR 0018](0018-label-details.md)
@@ -61,7 +61,7 @@ The selection (ADR 0017) gives 373 fires. Their perimeters and 2 km rings cover 
 ## Consequences
 
 - About 6,500 chips and 14 GB. They are tracked with DVC, never git.
-- DVC tracks `data/chips` and `data/models` as two folders (`data/chips.dvc`, `data/models.dvc`). The cache uses hardlinks, so the data is not stored twice on disk. DVC makes the tracked files read-only to protect the cache: run `dvc unprotect` on a folder before writing into it again, then `dvc add` it. The Azure Blob remote comes later (T-2.6). Until then the only copy is on the training PC.
+- DVC tracks `data/chips` and `data/models` as two folders (`data/chips.dvc`, `data/models.dvc`). The cache uses hardlinks, so the data is not stored twice on disk. DVC makes the tracked files read-only to protect the cache: run `dvc unprotect` on a folder before writing into it again, then `dvc add` it. The second copy is in Azure Blob Storage (T-2.6, `docs/cloud.md`).
 - Training fires count equally up to 40 tiles. A big fire still gives more tiles than a small one, but at most 40.
 - Labrador fires have only HH/HV radar passes, so many NL test tiles have no radar input. The dataset report counts this.
 - Changing the cap, the share or the seed changes the dataset, so it needs a new ADR and new chips.
