@@ -36,5 +36,5 @@ A repeat request for Kingston first took about 3.4 s, even without the limits of
 
 - **A sleeping worker is not in these numbers.** In Azure a repeat request took 47 s on 2026-12-29, and about 42 s of that was the worker starting.
 - This is not a test of Azure. There the files are in Blob Storage and the database is a small server of its own, so a request can take longer. The website was left out on purpose: it has limits per day, and the worker costs money.
-- The map tiles are measured at the API, not in a browser. The spec asks for a check with Playwright, which does not exist yet.
+- The map tiles are measured at the API. The browser test of the main flow (`frontend/e2e/main.spec.ts`) checks the first tile too, but on a developer's computer and with one user.
 - That no job is lost when a worker is killed has its own test, `test_a_killed_worker_loses_no_task`. The same in Azure is T-9.5.
