@@ -1,6 +1,6 @@
 # ADR 0024: Buildings, roads and recovery in detail
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Spec: §8 (exposure and recovery), §10.2 (job lifecycle), §11 (data model), §15.5 (sensitive outputs)
 - Builds on: [ADR 0006](0006-likely-affected-wording.md), [ADR 0022](0022-schema-and-database-roles.md), [ADR 0023](0023-local-pipeline.md)
