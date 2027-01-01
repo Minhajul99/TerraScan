@@ -1,6 +1,6 @@
 # ADR 0027: Results in the web app: photos, explanations and colours
 
-- Status: Proposed
+- Status: Accepted. In Azure, the explain service reads Blob Storage with its own identity ([ADR 0035](0035-manual-azure-setup-and-identities.md)).
 - Date: 2026-12-24
 - Spec: §3 (main flow), §7.7 (explainability), §10.4 to §10.6 (caches, merge, files), §11 (data model), §12 (API), §15.3 (headers), §15.9 (not exposed)
 - Builds on: [ADR 0009](0009-sse-for-job-status.md), [ADR 0023](0023-local-pipeline.md), [ADR 0025](0025-frontend-tools-and-basemap.md)
