@@ -1,6 +1,6 @@
 # ADR 0011: Severity classes and label rule
 
-- Status: Accepted
+- Status: Accepted. Rule 1 ignores more cases since [ADR 0018](0018-label-details.md).
 - Date: 2026-12-19
 - Spec: §6.3 (label rules), §5.4 (indices), §9.1 and §9.2 (evaluation)
 
