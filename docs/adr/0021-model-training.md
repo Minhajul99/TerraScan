@@ -1,6 +1,6 @@
 # ADR 0021: Training the U-Nets locally, export and the model gate
 
-- Status: Proposed
+- Status: Accepted. The gate runs in the CI too ([ADR 0046](0046-model-check-in-the-ci.md)).
 - Date: 2026-12-21
 - Spec: §7.3, §7.4 (models), §7.6 (export and serving), §9.1 (CI model gate), §15 (untrusted files)
 - Builds on: [ADR 0019](0019-training-chips.md), [ADR 0020](0020-evaluation-and-baselines.md)
@@ -48,7 +48,7 @@ OpenBLAS reserves about 120 MB of memory per thread when numpy loads, with one t
 - `config/models.toml` records, per model, its version, the sha256 of its ONNX file and its mIoU on the regression set.
 - The regression set is 50 tiles from validation fires, never test fires, taken in turn from each fire with a fixed seed: `config/regression_tiles.csv`.
 - A candidate model fails if its regression mIoU is more than 0.01 below the registered one.
-- The gate runs locally until the chips and models are in Blob. Running it in CI is part of T-2.6 and T-8.x.
+- The gate runs locally before a model is registered. The CI checks the registered models again ([ADR 0046](0046-model-check-in-the-ci.md)).
 
 ## Alternatives considered
 
