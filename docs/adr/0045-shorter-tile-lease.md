@@ -1,6 +1,6 @@
 # ADR 0045: A tile is reserved for 3 minutes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
 - Spec: §10.3
 - Replaces: the 10-minute lease of a tile in ADR 0002. The lease of a merge stays as in ADR 0023.
