@@ -27,7 +27,7 @@ This assumes ~16 weeks from 2026-12-14 (spec Q1). Re-plan at each milestone revi
 | M5 Pipeline (local) | 7–10 | Jobs, queue, workers, caches, merge, best-available | A 100 km² Kingston job runs end to end in Compose. Killing a worker loses no tasks. |
 | M6 Exposure + recovery | 10–11 | Assets and recovery series | Kingston likely-affected building count produced. Recovery series for 2 NL fires. |
 | M7 Frontend | 11–13 | Usable damage view | Fire pick → job → progress → layers → assets → recovery, in a Playwright test |
-| M8 Cloud | 13–14 | Azure, set up by hand (ADR 0035), and CI/CD | Auto deploy on `main`. Private network. Budget alert. Scale to zero. |
+| M8 Cloud | 13–14 | Azure, set up by hand (ADR 0035), and CI/CD | Auto deploy on `main`. Database behind a firewall (ADR 0039). Budget alert. Scale to zero. |
 | M9 Evaluation + hardening | 14–15 | Prove it | Kingston case study, time-to-first-estimate table, NFR load tests, security review, practitioner feedback |
 | M10 Deliverables | 16 | Ship | Evaluation report, demo video, README, ADRs |
 
