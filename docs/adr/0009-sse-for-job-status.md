@@ -1,6 +1,6 @@
 # ADR 0009: Server-Sent Events for live job status
 
-- Status: Accepted
+- Status: Accepted. The web app reads the stream with its own code instead of a package ([ADR 0027](0027-results-in-the-web-app.md)).
 - Date: 2026-12-15
 - Spec: §12 (API), §15.3 (tokens never in URLs)
 
