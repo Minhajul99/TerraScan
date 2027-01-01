@@ -203,7 +203,8 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Decided: retrain with milder class weights, not with larger crops (`docs/reviews/optical-trials.md`).
 - [x] **T-9.11** Train the optical model with milder class weights, score it once on the test fires, and put it live if it is not worse than `sev-r34-1.0.0`.
   It is worse (test mIoU 0.547 against 0.567), so `sev-r34-1.0.0` stays live (`docs/reviews/optical-trials.md`).
-- [ ] **T-9.12** Square edges: decide whether the optical model gets 512 instead of 320 pixels per square. Measure the time of a map first. Changes the spec (§4, §7.6) and needs an ADR.
+- [x] **T-9.12** Square edges: decide whether the optical model gets 512 instead of 320 pixels per square. Measure the time of a map first. Changes the spec (§4, §7.6) and needs an ADR.
+  Decided: no. The score stays the same, maps take longer, and the worker runs out of memory (`docs/reviews/optical-trials.md`). So the spec does not change.
 
 ## M10 Deliverables
 
