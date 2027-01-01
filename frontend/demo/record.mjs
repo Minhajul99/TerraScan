@@ -1,24 +1,35 @@
 /**
  * Records the demo video (T-10.3): the real app with real results, and captions on the screen.
  *
- *   node demo/record.mjs OUTPUT.webm
+ *   node demo/record.mjs OUTPUT.webm [VOICE_FOLDER]
+ *
+ * All texts are in script.json. With a voice folder (see voice.py), every caption stays for as
+ * long as its sentence is spoken, and cues.json in that folder says when each sentence starts.
  *
  * It needs the built app on http://127.0.0.1:5173 (npm run build, npm run preview) and an API with
  * AUTH_DISABLED, a worker and the explain service. That API must already have the map of Kingston
  * with the suggested dates, and a map with its recovery of the fire that started on Jun 28, 2017.
+ * Each recording counts as one map of the daily limit.
  *
  * Buildings are not marked on the map in the video, because nobody but the owner of a map may see
  * which ones are likely affected (spec §15.5). Their number stays.
  */
-/* global Buffer, addEventListener, clearInterval, console, document, performance, process, setInterval */
+/* global Buffer, URL, addEventListener, clearInterval, console, document, performance, process, setInterval */
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import { chromium } from "@playwright/test";
 
 const OUTPUT = process.argv[2] ?? "demo.webm";
+const VOICE = process.argv[3];
+const json = (file) => JSON.parse(readFileSync(file, "utf8"));
+const script = new Map(json(new URL("script.json", import.meta.url)).map((part) => [part.id, part]));
+const seconds = VOICE ? json(path.join(VOICE, "seconds.json")) : {};
+const cues = {};
+// A recording that fails must not leave the times of an older one.
+if (VOICE) rmSync(path.join(VOICE, "cues.json"), { force: true });
 const FPS = 25;
 const SIZE = { width: 1920, height: 1080 };
 
@@ -60,8 +71,8 @@ const clock = setInterval(() => {
 }, 10);
 
 const wait = (ms) => page.waitForTimeout(ms);
-/** Time to read a text once, without hurry. */
-const reading = (text) => 1500 + text.length * 62;
+/** Time to hear a text, or to read it once without hurry. */
+const reading = (id, text) => (VOICE ? 600 + seconds[id] * 1000 : 1500 + text.length * 62);
 
 /** What lies over the app: the caption, the full-screen cards and a pointer. */
 async function overlay() {
@@ -89,6 +100,12 @@ async function overlay() {
       "z-index:100000;inset:0;padding:0 260px;display:flex;flex-direction:column;justify-content:center;" +
         "background:#2b1230;color:#fff;opacity:0;transition:opacity .5s",
     );
+    // The browser may drop a picture, also the last one before the page stands still. This spot
+    // changes all the time, so a newer picture always follows.
+    add("demo-beat", "z-index:100001;left:0;top:0;width:2px;height:2px;background:#2b1230").animate(
+      [{ opacity: 1 }, { opacity: 0.9 }],
+      { duration: 400, iterations: Infinity, easing: "steps(2, jump-none)" },
+    );
     addEventListener("mousemove", (event) => {
       pointer.style.left = `${event.clientX}px`;
       pointer.style.top = `${event.clientY}px`;
@@ -100,15 +117,17 @@ async function overlay() {
 
 /** Show a caption. Its reading time starts now: whatever comes next can happen while it is read. */
 let readUntil = 0;
-async function say(text) {
+async function say(id) {
+  const text = script.get(id).caption;
   await wait(Math.max(0, readUntil - performance.now()));
   await page.evaluate((words) => {
     const caption = document.getElementById("demo-caption");
     caption.textContent = words;
     caption.style.opacity = "1";
   }, text);
+  cues[id] = written / FPS;
   console.log(`${(written / FPS).toFixed(0).padStart(4)} s  ${text}`);
-  readUntil = performance.now() + reading(text);
+  readUntil = performance.now() + reading(id, text);
 }
 async function quiet() {
   await wait(Math.max(0, readUntil - performance.now()));
@@ -116,7 +135,8 @@ async function quiet() {
   await wait(300);
 }
 
-async function card(title, lines, extra = 0) {
+async function card(id, extra = 0) {
+  const { title, lines } = script.get(id);
   await quiet();
   await page.evaluate(
     ([heading, rows]) => {
@@ -135,8 +155,10 @@ async function card(title, lines, extra = 0) {
     },
     [title, lines],
   );
+  await wait(300);
+  cues[id] = written / FPS;
   console.log(`${(written / FPS).toFixed(0).padStart(4)} s  [${title}] ${lines.join(" ")}`);
-  await wait(reading(title + lines.join(" ")) + extra);
+  await wait(reading(id, title + lines.join(" ")) + extra);
 }
 async function cardAway() {
   await page.evaluate(() => (document.getElementById("demo-card").style.opacity = "0"));
@@ -190,44 +212,42 @@ await page.evaluate(() => (document.getElementById("demo-card").style.opacity = 
 await wait(700);
 rolling = true;
 
-await card("TerraScan", ["Maps of what a wildfire burned, made from free satellite images."]);
-await card("August 2025, Kingston, Newfoundland", [
-  "A wildfire burned along the coast. Nearly 200 structures were lost.",
-  "For days, smoke and danger kept people from counting them.",
-  "What can satellites tell in the meantime?",
-]);
+await card("start");
+await card("fire");
 await cardAway();
 
-await say("TerraScan knows the wildfires of Canada since 2017. You can also draw an area yourself.");
+await say("years");
 await wait(1500);
 await choose(page.getByLabel("Year"), "2025");
 await wait(1200);
-await say("This is the Kingston fire.");
+await say("kingston");
 const kingston = button(/^Kingston/);
 await kingston.waitFor();
 await point(kingston);
 await wait(1200);
 await click(kingston);
 await button("Map the burn").waitFor();
-await say("It suggests which days to compare: weeks before the fire, and weeks after it.");
+await say("days");
 await wait(5500);
-await say("This map was made earlier, so it opens within seconds. A new one of about this size took 73 seconds in our load test.");
-await wait(4500);
+await say("ready");
+await wait(1500);
 await click(button("Map the burn"));
-await page.getByRole("tab", { name: "Severity" }).waitFor({ timeout: 300_000 });
-await wait(3500);
+const refused = page.getByRole("alert");
+await page.getByRole("tab", { name: "Severity" }).or(refused).first().waitFor({ timeout: 300_000 });
+if (await refused.count()) throw new Error(await refused.first().innerText());
+await wait(1500);
 
-await say("Two neural networks made this map, one for optical images and one for radar. Red: most plants are gone. Yellow: many usually survive.");
+await say("map");
 await moveTo(1160, 480);
 await wait(3500);
-await say("Click any place to see what was found there.");
+await say("click");
 await moveTo(1240, 660);
 await page.mouse.down();
 await page.mouse.up();
 await wait(3800);
 await page.locator(".maplibregl-popup button").click();
 
-await say("Compare it with the satellite photo from before the fire.");
+await say("compare");
 await click(page.getByLabel("Compare with the photo before the fire"));
 await wait(2500);
 const slider = page.getByRole("slider");
@@ -241,26 +261,26 @@ for (const [key, times] of [["ArrowLeft", 32], ["ArrowRight", 55], ["ArrowLeft",
 await click(page.getByLabel("Compare with the photo before the fire"));
 
 await choose(shows, "after");
-await say("The photo from after the fire shows the burn scar.");
+await say("scar");
 await wait(4000);
 await choose(shows, "radar");
-await say("Radar sees through smoke and clouds. At Kingston it gave the first image, 12 days after the start.");
+await say("radar");
 await wait(6000);
 await choose(shows, "best");
-await say("In 3D you see how the fire lies in the land. Heights are doubled.");
+await say("terrain");
 await click(button("3D"));
 await wait(6500);
 await click(button("3D"));
 await quiet();
 
 const property = page.getByRole("region", { name: "Property" });
-await say("It counts buildings and roads on burned ground: 189 buildings are likely affected. In this video, we do not show where they are.");
+await say("buildings");
 await point(property.getByText("likely affected", { exact: true }));
 await wait(8000);
-await say("The official count is nearly 200. That close match is partly luck: the number depends on how complete the building data is.");
+await say("official");
 await wait(7000);
 
-await say("How do the plants come back? Here is an older fire, from 2017.");
+await say("recovery");
 await click(page.getByRole("link", { name: "My maps" }));
 await page.getByRole("list", { name: "Maps" }).waitFor();
 await wait(2500);
@@ -271,17 +291,17 @@ await click(page.getByRole("tab", { name: "Recovery" }));
 const summer = (year) => page.getByRole("button", { name: year, exact: true });
 await summer("2018").waitFor();
 await click(summer("2018"));
-await say("One map for each summer. Green means: like the unburned forest nearby.");
+await say("summers");
 await wait(3500);
 for (const year of ["2020", "2022", "2024", "2026"]) {
   await click(summer(year));
   await wait(1700);
 }
-await say("After nine summers, the worst burned ground is still at 5% of the level of that forest.");
+await say("nine");
 await page.getByText("Unburned forest nearby", { exact: true }).scrollIntoViewIfNeeded();
 await wait(6000);
 
-await say("Why did the model decide like this? Pick a square, and it shows which ground counted most.");
+await say("reasons");
 await click(page.getByRole("tab", { name: "Reasons" }));
 await choose(page.getByLabel("Square"), { index: 2 });
 await choose(page.getByLabel("Class"), { label: "High severity" });
@@ -289,28 +309,14 @@ await click(button("Show what the model saw"));
 await page.getByText(/The stronger the pink|did not find/).waitFor({ timeout: 60_000 });
 await wait(6000);
 
-await card("How good is it?", [
-  "Tested on 43 fires in Newfoundland and Labrador that the models never saw.",
-  "It finds 98% of the burned ground, and 90% of what it marks had burned.",
-  "How badly it burned is less sure: mean IoU 0.567, and it shows too much Low.",
-  "For severity at Kingston, a simpler method was better.",
-]);
-await card("What it cannot do", [
-  "It has to wait for a satellite: 4 days in the typical case, 12 at Kingston.",
-  "One pixel is 10 m wide. It shows where to look first, not whether a house was damaged.",
-  "It does not replace an official damage assessment.",
-]);
-await card("Try it", [
-  "blue-mud-041568e0f.4.azurestaticapps.net",
-  "github.com/Minhajul99/TerraScan",
-  "Images: Copernicus Sentinel-1 and Sentinel-2. Background map and fires: Natural Resources Canada.",
-  "Land cover: ESA WorldCover 2021. All licences are on the credits page of the app.",
-  "Buildings and roads: OpenStreetMap contributors and Microsoft. Heights: Terrain Tiles on AWS.",
-], 1500);
+await card("scores");
+await card("limits");
+await card("end", 1500);
 
 rolling = false;
 clearInterval(clock);
 console.log(`${(written / FPS).toFixed(0)} s in all`);
+if (VOICE) writeFileSync(path.join(VOICE, "cues.json"), JSON.stringify(cues, null, 2));
 ffmpeg.stdin.end();
 await new Promise((done) => ffmpeg.on("close", done));
 await browser.close();
