@@ -60,6 +60,7 @@ Local development uses a conda env with Python 3.13, defined in [environment.yml
   - `requirements-ml.txt`: runtime + training (torch, MLflow, DVC, notebooks)
   - `requirements-explain.txt`: runtime + CPU torch, only for the image of the explain service
   - `requirements-load.txt`: Locust for the load tests, in an environment of its own (`.venv-load`)
+  - `requirements-demo.txt`: the voice of the demo video, in an environment of its own
 - `pyproject.toml` (T-0.1) holds the package and tool config (ruff, mypy, pytest), not dependencies.
 - Any existing conda env that matches `environment.yml` works. Don't create a second env if the developer already has one that matches.
 - CI and Docker images use Python 3.13 with pip, installing from the Linux-generated locks: `requirements-lock.txt` (images), `requirements-explain-lock.txt` (added to it in the explain image) and `requirements-dev-lock.txt` (CI). Regenerate a lock whenever its source requirements file changes. The command is in each lock file's header.
@@ -134,6 +135,7 @@ npm run e2e                  # Playwright, main flow. First: docker compose --pr
 npx playwright test responsive sign-in   # the layout at eight screen sizes, and accounts. Needs no services
                              # a real sign-in: copy .env.example to .env.local and fill it in
 node demo/record.mjs OUT.webm # the demo video, about 4 min. What it needs is at the top of the file
+                             # with a spoken text: see the top of demo/voice.py
 ```
 
 New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 0025).
