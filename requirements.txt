@@ -32,7 +32,7 @@ fastapi~=0.168
 uvicorn[standard]~=0.56
 pydantic~=2.14
 pydantic-settings~=2.16
-sse-starlette~=3.8
+sse-starlette~=4.0
 pyjwt[crypto]~=2.15
 httpx~=0.29
 

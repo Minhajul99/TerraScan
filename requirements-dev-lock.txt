@@ -136,7 +136,7 @@ scipy==1.18.1
 shapely==2.2.0
 sortedcontainers==2.4.0
 SQLAlchemy==2.1.10
-sse-starlette==3.8.0
+sse-starlette==4.0.1
 starlette==1.10.0
 threadpoolctl==3.8.0
 tomli==2.5.0
