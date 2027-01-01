@@ -68,6 +68,9 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
 - [x] **T-3.4** Baseline 2: Random Forest on the 25 features.
 - [x] **T-3.5** Radar baseline: VH log-ratio threshold, tuned on validation.
 - [ ] **T-3.6** Hand-check 300 label pixels on 3 NL fires (spec §9.2).
+  An AI model has judged all 300: the same class for 243 of 297, burned or not the same for 282 of 297
+  (`docs/evaluation.md`). A check by a person is still missing. The page for it:
+  `python -m terrascan.labels.handcheck_page`.
   Sample drawn (`python -m terrascan.labels.handcheck sample`). Waiting for the sheet to be filled in, then `score`.
 
 ## M4 Models
