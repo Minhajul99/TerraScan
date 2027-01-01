@@ -1,6 +1,6 @@
 # ADR 0026: Fire list, outlines and drawing
 
-- Status: Proposed
+- Status: Accepted. How an area is drawn is replaced by [ADR 0029](0029-drawing-and-map-notes.md).
 - Date: 2026-12-24
 - Spec: §3 (main flow), §10.1 (area checks), §12 (API)
 - Builds on: [ADR 0023](0023-local-pipeline.md), [ADR 0025](0025-frontend-tools-and-basemap.md)
