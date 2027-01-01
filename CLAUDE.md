@@ -132,6 +132,7 @@ npm run e2e                  # Playwright, main flow. First: docker compose --pr
                              # and once: npx playwright install chromium (or set E2E_BROWSER=msedge)
 npx playwright test responsive sign-in   # the layout at eight screen sizes, and accounts. Needs no services
                              # a real sign-in: copy .env.example to .env.local and fill it in
+node demo/record.mjs OUT.webm # the demo video, about 4 min. What it needs is at the top of the file
 ```
 
 New npm packages: `npm install --before=<a week ago> <name>@~<version>` (ADR 0025).
