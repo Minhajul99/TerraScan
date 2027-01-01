@@ -1,6 +1,6 @@
 # ADR 0022: Database schema details, roles and the radar composite key
 
-- Status: Proposed
+- Status: Accepted. Later records add tables and rights: [ADR 0023](0023-local-pipeline.md), [ADR 0031](0031-forest-and-property.md), [ADR 0033](0033-recovery-on-the-map.md), [ADR 0037](0037-personal-details.md) and [ADR 0043](0043-deleting-an-account.md), which lets the API delete users.
 - Date: 2026-12-24
 - Spec: §10.3 (queue), §10.4 (caches), §10.6 (blob layout), §11 (data model), §15.7 (database roles)
 - Builds on: [ADR 0001](0001-postgis-database.md), [ADR 0002](0002-postgres-queue-and-cache.md), [ADR 0013](0013-security-baseline.md)
