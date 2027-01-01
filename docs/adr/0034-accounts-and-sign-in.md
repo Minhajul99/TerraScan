@@ -1,6 +1,6 @@
 # ADR 0034: Accounts and sign-in
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Spec: §3, §12, §15.2, §15.3
 - Builds on: [ADR 0013](0013-security-baseline.md), [ADR 0027](0027-results-in-the-web-app.md)
@@ -45,5 +45,5 @@ The API has checked Microsoft Entra tokens since M4. The web app had no way to g
 - Results that were made with `AUTH_DISABLED` belong to the local user. They do not show after signing in with an account.
 - It is not known yet whether one address with a password and the same address with Google give one account or two. With two, a user would not see their maps after using the other way. Check it before the app is public.
 - With 20 jobs for everybody, two busy users can use up a day. Raise the limit when the cost of a job in the cloud is known (G5).
-- Users cannot delete their account and data in the app yet (T-8.10). This has to be there before the app is public.
+- Users must be able to delete their account and data before the app is public. [ADR 0043](0043-deleting-an-account.md) decides how.
 - While the Google app has the status "Testing", only listed test users can sign in with Google. Publishing it needs a completed branding page, with a public privacy policy (T-8.11). Email with a password works for everybody.
