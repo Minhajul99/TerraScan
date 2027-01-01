@@ -96,6 +96,7 @@ python -m terrascan.labels.report      # dataset report, docs/reviews/M2-dataset
 python -m terrascan.ml.normalise       # training statistics, config/normalisation.json
 python -m terrascan.ml.baselines       # dNBR, Random Forest and radar baselines into MLflow
 python -m terrascan.labels.handcheck sample   # 300 label pixels to check by eye (then: score)
+python -m terrascan.labels.handcheck_page     # the page to judge them on, without the labels
 python -m terrascan.ml.train optical          # one U-Net run on the local GPU (or: radar)
 python -m terrascan.ml.sweep optical          # at most 10 runs; best by validation mIoU
 python -m terrascan.ml.evaluate OPTICAL_RUN RADAR_RUN   # test scores, gates G3 and G4
