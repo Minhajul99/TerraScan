@@ -1,6 +1,6 @@
 # ADR 0041: A note in a storage queue wakes the worker
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Spec: §10.3, §15.6
 - Replaces: how workers start and stop in ADR 0002 and ADR 0007. The job queue stays in PostgreSQL.
