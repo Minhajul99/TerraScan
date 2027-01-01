@@ -1,6 +1,6 @@
 # ADR 0043: Deleting an account
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Spec: §11, §12, §15.2, §15.7
 - Builds on: [ADR 0036](0036-profile-kept-at-microsoft.md), [ADR 0037](0037-personal-details.md), [ADR 0041](0041-wake-the-worker-with-a-queue.md)
