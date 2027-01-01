@@ -1,6 +1,6 @@
 # ADR 0018: Label details: earlier burns, smoke and land cover gaps
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Spec: §6.3 (label rules)
 - Builds on: [ADR 0011](0011-severity-classes-and-label-rule.md), [ADR 0015](0015-smoke-mask.md)
