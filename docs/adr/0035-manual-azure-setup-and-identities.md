@@ -1,10 +1,10 @@
 # ADR 0035: Azure set up by hand, and identities instead of keys
 
-- Status: Proposed. The open question on map tiles is answered by [ADR 0038](0038-map-tiles-in-the-api.md).
+- Status: Accepted. The open question on map tiles is answered by [ADR 0038](0038-map-tiles-in-the-api.md).
 - Date: 2026-12-27
 - Spec: §2, §10.6, §15.4, §15.6, §15.7, §15.10
 - Replaces: the use of Terraform in [ADR 0007](0007-azure-container-apps.md). Its choice of Container Apps stays.
-- Builds on: [ADR 0013](0013-security-baseline.md), [ADR 0022](0022-schema-and-roles.md)
+- Builds on: [ADR 0013](0013-security-baseline.md), [ADR 0022](0022-schema-and-database-roles.md)
 
 ## Context
 
@@ -47,8 +47,8 @@ The code could only use files in a folder and a database with a password. The sp
 ## Consequences
 
 - A mistake in the portal is not caught by a review of code. The checks in `docs/cloud.md` have to be repeated before the app is public (T-9.7).
-- **Map tiles do not work in the cloud yet.** TiTiler reads files with GDAL, so it has the same problem with the identity. T-8.12 decides how it gets the files.
+- TiTiler cannot read the files in the cloud, because it uses GDAL and has the same problem with the identity. So the API draws the map tiles ([ADR 0038](0038-map-tiles-in-the-api.md)).
 - The explain service needs access to Blob Storage in the cloud, and an identity that can only read. On a developer's machine it still has no network.
 - Reading a small part of a raster downloads all of it. This only concerns the recovery, which reads the result of its fire.
-- The migrations also run as an admin who is not a superuser. That was open in ADR 0022. It was tried on PostgreSQL 16 with the rights that Azure documents, not yet on a server in Azure.
-- Blob Storage was tried with Microsoft's emulator. The login with an identity can only be tried in Azure.
+- The migrations also run as an admin who is not a superuser. That was open in ADR 0022. It was tried on PostgreSQL 16 with the rights that Azure documents, and then on the server in Azure.
+- Blob Storage was tried with Microsoft's emulator. The login with an identity can only be tried in Azure, where it works (T-8.5).
