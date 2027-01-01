@@ -1,6 +1,6 @@
 # ADR 0042: GitHub deploys main to Azure, without a password
 
-- Status: Proposed
+- Status: Accepted. The CI checks the models since [ADR 0046](0046-model-check-in-the-ci.md).
 - Date: 2026-12-28
 - Spec: §15.6, §15.8
 - Builds on: [ADR 0035](0035-manual-azure-setup-and-identities.md), [ADR 0040](0040-images-on-ghcr.md)
@@ -51,4 +51,4 @@ The spec asks for a model gate in the CI. It needs the training images, which ar
 - Each deployment starts the worker for about 5 minutes.
 - If the upload of the website fails, the apps keep the new version.
 - The digest of the upload tool is updated by hand.
-- The CI does not check models before a deployment until T-2.6 is done.
+- The CI also checks the registered models before a deployment ([ADR 0046](0046-model-check-in-the-ci.md)).
