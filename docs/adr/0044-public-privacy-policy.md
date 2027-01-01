@@ -1,6 +1,6 @@
 # ADR 0044: A public privacy policy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Spec: §15.2
 - Builds on: [ADR 0034](0034-accounts-and-sign-in.md), [ADR 0037](0037-personal-details.md), [ADR 0043](0043-deleting-an-account.md)
