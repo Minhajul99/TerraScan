@@ -16,7 +16,7 @@
 | How soon is there a first image? | After 4 days (median). At Kingston after 12 days. |
 | Can it count damaged buildings? | No. It lists places to check first. |
 
-Two checks are still missing. **Nobody has compared the labels with high-resolution pictures yet** (T-3.6), and **no practitioner has tried the app yet** (T-9.9).
+Two checks are still missing. **No person has compared the labels with pictures of the ground yet** (T-3.6). An AI model has done so, see [the check of the labels](#check-of-the-labels-by-an-ai-model). And **no practitioner has tried the app yet** (T-9.9).
 
 ## What the scores compare
 
@@ -31,6 +31,32 @@ Mean IoU (mIoU) is the average over the classes of: pixels where map and label a
 | Training, across Canada | 280 | 4,960 |
 | Validation, for choosing models | 50 | 844 |
 | Test, Newfoundland and Labrador | 43 | 970 |
+
+## Check of the labels by an AI model
+
+Claude, an AI model, judged 300 random label pixels, 100 in each of three test fires. It looked at an aerial or satellite photo and at Sentinel-2 images from before the fire and from the next summer. It was unsure about 3 pixels, which are not counted.
+
+| Fire | Same class | Same answer to "burned or not" |
+|---|---|---|
+| Kingston (2025_684) | 84% | 98% |
+| 2024_577 | 79% | 92% |
+| 2022_260 | 83% | 95% |
+| All, 297 pixels | 82% | 95% |
+
+| Label | Judged unburned | Low | Moderate | High |
+|---|---|---|---|---|
+| Unburned | 152 | 8 | 2 | 0 |
+| Low | 4 | 6 | 6 | 0 |
+| Moderate | 1 | 2 | 28 | 24 |
+| High | 0 | 0 | 7 | 57 |
+
+Where the ground burned is mostly clear. How badly it burned is not: about half of the Moderate labels were judged differently, mostly as High.
+
+This is weaker evidence than a check by a person:
+
+- The Sentinel-2 images are the same kind of data that the labels are made from, and the infrared view shares a band with them. So the two are not independent.
+- The photo is from before the fire for all places at Kingston and for 85 of the 100 places in 2024_577. There it shows only what stood there before.
+- The model did not see the labels while judging, with two exceptions: it knew the labels of the first two places, and how many pixels of each class every fire has.
 
 ## Severity from optical images
 
@@ -116,7 +142,7 @@ None of five fires is back at the level of the forest nearby, not even the oldes
 
 ## Limits
 
-- **Labels:** made from satellite images and not checked by a person yet.
+- **Labels:** made from satellite images. An AI model has checked 300 pixels, a person has not.
 - **Place:** all test fires are in two landscapes, the Boreal Shield (14) and the Taiga Shield (29). The scores say little about the rest of Canada.
 - **Season:** the models were trained on summer images only.
 - **Severity:** too much Low, and visible edges between squares.
