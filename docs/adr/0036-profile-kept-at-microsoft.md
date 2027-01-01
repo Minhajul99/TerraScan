@@ -1,6 +1,6 @@
 # ADR 0036: The profile page, with names kept at Microsoft
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Spec: §12, §15.2, §15.3
 - Builds on: [ADR 0034](0034-accounts-and-sign-in.md)
