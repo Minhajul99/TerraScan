@@ -1,6 +1,6 @@
 # ADR 0012: Train, validation and test splits
 
-- Status: Accepted
+- Status: Accepted. The details are in [ADR 0019](0019-training-chips.md), which also applies the 10 km buffer to validation tiles.
 - Date: 2026-12-19
 - Spec: §6.4 (splits), §6.2 (fire selection), §9.1 (CI model gate)
 - Builds on: [ADR 0005](0005-nl-fires-held-out-for-testing.md) (NL fires are test-only)
