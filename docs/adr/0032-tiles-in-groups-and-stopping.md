@@ -1,6 +1,6 @@
 # ADR 0032: Neighbouring tiles together, and stopping a job
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Spec: §10.2, §10.3, §10.7, §11, §12, §13
 - Builds on: [ADR 0002](0002-postgres-queue-and-cache.md), [ADR 0023](0023-local-pipeline.md), [ADR 0024](0024-exposure-and-recovery.md)
