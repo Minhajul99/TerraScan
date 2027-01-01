@@ -1,6 +1,6 @@
 # ADR 0025: Frontend tools and basemap
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Spec: §15.5 (sensitive outputs), §15.8 (supply chain)
 - Builds on: [ADR 0009](0009-sse-for-job-status.md), [ADR 0013](0013-security-baseline.md)
