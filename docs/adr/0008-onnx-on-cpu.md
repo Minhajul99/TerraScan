@@ -1,6 +1,6 @@
 # ADR 0008: Serve models with ONNX Runtime on CPU
 
-- Status: Accepted
+- Status: Accepted. The batch size is fixed at 1 ([ADR 0021](0021-model-training.md)), and training moved to a local GPU.
 - Date: 2026-12-15
 - Spec: §7.6 (export and serving), §7.7 (explainability), §15.4 (model files)
 
