@@ -47,6 +47,16 @@ function complaints(page: Page): string[] {
   return found;
 }
 
+/** How long the first picture of the burn map takes, from asking for it until it is there (spec §13). */
+async function firstTileMs(page: Page): Promise<number> {
+  const isTile = (url: string) => /\/layers\/\w+\/tiles\//.test(url);
+  await page.waitForRequest((request) => isTile(request.url()), { timeout: 8 * 60_000 });
+  const asked = Date.now();
+  const answer = await page.waitForResponse((found) => isTile(found.url()) && found.ok());
+  await answer.finished();
+  return Date.now() - asked;
+}
+
 test("from a fire to its burn map, buildings, recovery and explanation", async ({ page }, info) => {
   const wrong = complaints(page);
   await page.route(/\/api\/v1\/fires\?/, (route) =>
@@ -58,10 +68,14 @@ test("from a fire to its burn map, buildings, recovery and explanation", async (
   await page.getByRole("button", { name: /Kingston corner/ }).click();
   await expect(page.getByText(/^2\.\d km²$/)).toBeVisible();
   await expect(page.getByLabel("First day").first()).not.toHaveValue("");
+  const firstTile = firstTileMs(page);
   await page.getByRole("button", { name: "Map the burn" }).click();
 
   await expect(page.getByRole("tab", { name: "Severity" })).toBeVisible({ timeout: 8 * 60_000 });
   expect(page.url()).toMatch(/#job=[0-9a-f-]{36}$/);
+  const ms = await firstTile;
+  console.log(`first map tile after ${ms.toFixed(0)} ms`);
+  expect(ms).toBeLessThan(2000);
   await expect(page.getByText(DISCLAIMER)).toBeVisible();
   await expect(page.getByText(/^About \d+\.\d km² burned\.$/)).toBeVisible();
   await expect(page.getByText("Newest optical image")).toBeVisible();
