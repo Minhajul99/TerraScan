@@ -1,6 +1,6 @@
 # ADR 0020: Evaluation rules and baseline details
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Spec: §7.1, §7.2, §7.4 (baselines), §9.1 (model accuracy), §6.5 (tracking)
 - Builds on: [ADR 0011](0011-severity-classes-and-label-rule.md), [ADR 0019](0019-training-chips.md)
@@ -33,7 +33,7 @@ M3 sets the numbers the U-Nets must beat (gates G3 and G4). The comparison is on
 **Tracking** (`terrascan/ml/tracking.py`)
 
 - MLflow uses a local SQLite file and artifacts in `data/mlflow/`, unless `TERRASCAN_MLFLOW_TRACKING_URI` says otherwise. The MLflow UI is only ever run on localhost.
-- Every run is tagged with the git commit, whether the tree had changes, the label and pipeline versions, and the sha256 of `config/split_tiles.csv` and `config/normalisation.json`. The DVC hash follows once T-2.6 is done.
+- Every run is tagged with the git commit, whether the tree had changes, the label and pipeline versions, and the sha256 of `config/split_tiles.csv` and `config/normalisation.json`. Since T-2.6, also with the DVC hash of the chips.
 
 ## Alternatives considered
 
