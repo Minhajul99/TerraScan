@@ -163,7 +163,7 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   Done: signing in to a local TerraScan works with a real tenant, by email and by Google. Google lets in only listed test users until T-8.11.
 - [x] **T-8.5** Managed identity for Blob and PostgreSQL. Private containers. No account keys.
   Done: the code (ADR 0035), the identities with their roles, the private container, and the database logins of the API and the worker. Account keys are off. In Azure, the worker has read and written files and the database with its identity, the API has read map tiles, and the explain service has read the weights and the images.
-- [x] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main`, after the tests (ADR 0042). The model gate in the CI waits for T-2.6.
+- [x] **T-8.6** GitHub OIDC deploy identity scoped to the resource group. Deploy workflow on merge to `main`, after the tests (ADR 0042). The model check in the CI came with T-4.8 (ADR 0046).
   Done: the first deployment, on 2026-12-28, changed the three apps and the website. The website opens the real sign-in page.
 - [ ] **T-8.7** Network: database firewall with only our addresses (ADR 0039), TLS enforced, internal-only ingress for MLflow and explain. OpenAPI docs off.
   Done when the checks in `docs/cloud.md` confirm it. On 2026-12-28 every check passed: the firewall, TLS, the storage account, the internal ingress of the explain service, and the API without its docs. MLflow is not in Azure. Open: a try from a network that is not on the list.
@@ -212,4 +212,5 @@ Each task has an ID, a done condition and its dependencies. Tick the box when th
   `docs/evaluation.md`. It says that the label check is missing. Add its result once T-3.6 is scored.
 - [x] **T-10.2** README with the architecture diagram, setup and a live link.
 - [ ] **T-10.3** 3–5 minute demo video.
-- [ ] **T-10.4** Final ADR review.
+- [x] **T-10.4** Final ADR review.
+  Done: all 46 records were compared with the code and the spec, and are accepted. Notes point to later changes, and outdated sentences are corrected.
