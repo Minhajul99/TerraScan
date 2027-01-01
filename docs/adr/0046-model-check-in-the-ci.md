@@ -1,6 +1,6 @@
 # ADR 0046: The CI checks the registered models
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 - Spec: §9.1, §15.6
 - Builds on: [ADR 0021](0021-model-training.md), [ADR 0042](0042-deploy-from-github.md)
