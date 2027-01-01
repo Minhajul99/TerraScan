@@ -7,7 +7,8 @@
 data/interim/handcheck/sheet.csv and one picture per pixel: the pre and next-summer images
 around the pixel, and its label. A person compares each pixel with a high-resolution basemap
 at the given coordinates and writes the class they see in the `checked` column (unburned,
-low, moderate, high, or unsure). `score` then gives the agreement rate.
+low, moderate, high, or unsure). `score` then gives the agreement rate. The page that
+`terrascan.labels.handcheck_page` makes is easier to judge on, and it hides the labels.
 """
 
 import argparse
