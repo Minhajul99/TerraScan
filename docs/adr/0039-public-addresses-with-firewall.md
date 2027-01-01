@@ -1,6 +1,6 @@
 # ADR 0039: No private network: firewalls and identities instead
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Spec: §15.4, §15.7, §15.9, §15.10
 - Changes: rule 5 of [ADR 0013](0013-security-baseline.md), for the database
