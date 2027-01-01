@@ -1,6 +1,6 @@
 # ADR 0030: The map in 3D
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Spec: §15.3 (headers)
 - Builds on: [ADR 0025](0025-frontend-tools-and-basemap.md), [ADR 0028](0028-map-backgrounds.md), [ADR 0029](0029-drawing-and-map-notes.md)
