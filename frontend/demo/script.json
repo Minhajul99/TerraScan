@@ -1,0 +1,121 @@
+[
+  {
+    "id": "start",
+    "title": "TerraScan",
+    "lines": [
+      "Maps of what a wildfire burned, made from free satellite images."
+    ],
+    "spoken": "TerraScan. Maps of what a wildfire burned, made from free satellite images."
+  },
+  {
+    "id": "fire",
+    "title": "August 2025, Kingston, Newfoundland",
+    "lines": [
+      "A wildfire burned along the coast. Nearly 200 structures were lost.",
+      "For days, smoke and danger kept people from counting them.",
+      "What can satellites tell in the meantime?"
+    ],
+    "spoken": "August 2025, in Kingston, Newfoundland. A wildfire burned along the coast. Nearly two hundred structures were lost. For days, smoke and danger kept people from counting them. What can satellites tell in the meantime?"
+  },
+  {
+    "id": "years",
+    "caption": "TerraScan knows the wildfires of Canada since 2017. You can also draw an area yourself."
+  },
+  {
+    "id": "kingston",
+    "caption": "This is the Kingston fire."
+  },
+  {
+    "id": "days",
+    "caption": "It suggests which days to compare: weeks before the fire, and weeks after it."
+  },
+  {
+    "id": "ready",
+    "caption": "This map was made earlier, so it opens within seconds. A new one of about this size took 73 seconds in our load test.",
+    "spoken": "This map was made earlier, so it opens within seconds. A new one of about this size took seventy-three seconds in our load test."
+  },
+  {
+    "id": "map",
+    "caption": "Two neural networks made this map, one for optical images and one for radar. Red: most plants are gone. Yellow: many usually survive.",
+    "spoken": "Two neural networks made this map, one for optical images and one for radar. Red means most plants are gone. Yellow means many usually survive."
+  },
+  {
+    "id": "click",
+    "caption": "Click any place to see what was found there."
+  },
+  {
+    "id": "compare",
+    "caption": "Compare it with the satellite photo from before the fire."
+  },
+  {
+    "id": "scar",
+    "caption": "The photo from after the fire shows the burn scar."
+  },
+  {
+    "id": "radar",
+    "caption": "Radar sees through smoke and clouds. At Kingston it gave the first image, 12 days after the start."
+  },
+  {
+    "id": "terrain",
+    "caption": "In 3D you see how the fire lies in the land. Heights are doubled."
+  },
+  {
+    "id": "buildings",
+    "caption": "It counts buildings and roads on burned ground: 189 buildings are likely affected. In this video, we do not show where they are."
+  },
+  {
+    "id": "official",
+    "caption": "The official count is nearly 200. That close match is partly luck: the number depends on how complete the building data is."
+  },
+  {
+    "id": "recovery",
+    "caption": "How do the plants come back? Here is an older fire, from 2017."
+  },
+  {
+    "id": "summers",
+    "caption": "One map for each summer. Green means: like the unburned forest nearby."
+  },
+  {
+    "id": "nine",
+    "caption": "After nine summers, the worst burned ground is still at 5% of the level of that forest.",
+    "spoken": "After nine summers, the worst burned ground is still at five percent of the level of that forest."
+  },
+  {
+    "id": "reasons",
+    "caption": "Why did the model decide like this? Pick a square, and it shows which ground counted most."
+  },
+  {
+    "id": "scores",
+    "title": "How good is it?",
+    "lines": [
+      "Tested on 43 fires in Newfoundland and Labrador that the models never saw.",
+      "It finds 98% of the burned ground, and 90% of what it marks had burned.",
+      "How badly it burned is less sure: mean IoU 0.567, and it shows too much Low.",
+      "For severity at Kingston, a simpler method was better."
+    ],
+    "spoken": "How good is it? We tested it on 43 fires in Newfoundland and Labrador that the models never saw. It finds 98 percent of the burned ground, and 90 percent of what it marks had burned. How badly it burned is less sure, and it shows too much low severity. For severity at Kingston, a simpler method was better."
+  },
+  {
+    "id": "limits",
+    "title": "What it cannot do",
+    "lines": [
+      "It has to wait for a satellite: 4 days in the typical case, 12 at Kingston.",
+      "One pixel is 10 m wide. It shows where to look first, not whether a house was damaged.",
+      "It does not replace an official damage assessment."
+    ],
+    "spoken": "What it cannot do. It has to wait for a satellite: four days in the typical case, twelve at Kingston. One pixel is ten metres wide. It shows where to look first, not whether a house was damaged. It does not replace an official damage assessment."
+  },
+  {
+    "id": "end",
+    "title": "Try it",
+    "lines": [
+      "blue-mud-041568e0f.4.azurestaticapps.net",
+      "github.com/Minhajul99/TerraScan",
+      "Images: Copernicus Sentinel-1 and Sentinel-2. Background map and fires: Natural Resources Canada.",
+      "Land cover: ESA WorldCover 2021. All licences are on the credits page of the app.",
+      "Buildings and roads: OpenStreetMap contributors and Microsoft. Heights: Terrain Tiles on AWS.",
+      "Voice: Microsoft Edge text to speech."
+    ],
+    "spoken": "Try it yourself. The links to the app and to the code are on the screen. Thank you for watching."
+  }
+]
