@@ -1,6 +1,6 @@
 # ADR 0031: What burned: forest and property
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Spec: §6.1, §10.4, §10.5, §10.6, §11, §12
 - Builds on: [ADR 0006](0006-likely-affected-wording.md), [ADR 0023](0023-local-pipeline.md), [ADR 0024](0024-exposure-and-recovery.md), [ADR 0027](0027-results-in-the-web-app.md)
