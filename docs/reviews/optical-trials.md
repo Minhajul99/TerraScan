@@ -1,7 +1,7 @@
 # Is a new optical model worth it?
 
-- Date: 2026-12-30 (trials), 2026-12-31 (new model)
-- Tasks: T-9.10 and T-9.11
+- Date: 2026-12-30 (trials), 2026-12-31 (new model, cost of a larger input)
+- Tasks: T-9.10, T-9.11 and T-9.12
 - Fires: the trials used the 50 validation fires (844 squares) and no test fire. The finished model was scored once on the 43 test fires.
 - Code: [t-9.10-optical-trials.ipynb](../../notebooks/t-9.10-optical-trials.ipynb)
 
@@ -23,6 +23,24 @@
 - **What we learn:** a gain of 0.01 on the validation fires does not carry over to Newfoundland and Labrador. More trials of this size are not worth the time. Choosing among the other trials by their test score would be tuning on the test fires, so we did not score them.
 
 The new model is MLflow run `c73da66889a14756982310ed6c83faee`, trained from commit `2141835`. The test is run `0de8dd37bd59452bb94b974adde13035`.
+
+## The square edges stay (T-9.12)
+
+**Decision: the model keeps its input of 320 pixels.** With 512 pixels the edges nearly disappear (see "A larger input" below), but the score does not improve, and the worker cannot carry it.
+
+We ran the cold load test with a trial version of the worker, where only the optical model gets 512 pixels: five fires of 25 squares, nothing cached, with the 2 CPUs and 4 GB that the worker has in Azure.
+
+| Version | Median time of a map | Slowest map | Most memory in use | Processes killed for lack of memory |
+|---|---|---|---|---|
+| Now, two runs | 72 s and 71 s | 80 s | 3.6 GB | 0 |
+| 512 pixels | 175 s | 290 s | over 4 GB | 6 |
+| 512 pixels, half as many squares at once | 97 s | 220 s | over 4 GB | 1 |
+
+- **All maps were finished,** because the queue starts killed squares again. But that costs minutes, and a square that fails too often is given up.
+- **More memory means a larger worker.** In Azure memory and CPUs grow together, so 8 GB comes with 4 CPUs. The free CPU limit would then be used up sooner.
+- **If this comes back:** let the squares of a group share their prepared images, instead of each square preparing its own surroundings. That would be a larger change of the pipeline.
+
+The memory was read every 2 seconds, so short peaks can be missing. The downloads come from the internet, so single times vary by some seconds.
 
 The rest of this page is from before the training.
 
@@ -75,4 +93,4 @@ The middle columns are the extra changes at square edges. They nearly disappear,
 ## Next steps
 
 1. **T-9.11 (done, see Outcome):** `python -m terrascan.ml.train optical --epochs 30 --patience 30 --dice-weight 2.0 --class-weight-power 0.5`, from a clean tree. Then the test scores once, and the gate. It goes live only if the test score is not worse than that of the live model.
-2. **T-9.12:** decide on the 512 pixel input. First measure how much longer a map takes.
+2. **T-9.12 (done, see above):** decide on the 512 pixel input. First measure how much longer a map takes.
