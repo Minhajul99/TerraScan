@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Label check</title>
+<style>
+body{font:16px system-ui;margin:0;background:#1d1f21;color:#eee}
+main{max-width:1500px;margin:auto;padding:10px 16px}
+h1{font-size:20px;margin:4px 0} progress{width:100%}
+.all{display:flex;gap:20px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:auto auto;gap:8px}
+figure{margin:0;text-align:center} figcaption{padding:2px}
+.view{position:relative;width:310px;height:310px;background:#000} .photo{width:650px;height:650px}
+.view>img{width:100%;height:100%;display:block}
+.photo{overflow:hidden} #photo img{position:absolute;display:block}
+.mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #0ff;box-sizing:content-box;width:var(--w);height:var(--w)}
+.warn{color:#ffd34d;font-weight:600}
+#choices{text-align:center;margin:8px 0}
+button{font:inherit;padding:10px 16px;margin:3px;border-radius:8px;border:2px solid #777;background:#333;color:#fff;cursor:pointer}
+button.on{border-color:#ffd34d;background:#555} a{color:#8cc8ff}
+.help{max-width:1000px;margin:8px auto;line-height:1.5;color:#ccc}
+</style>
+<main>
+<h1 id="title"></h1><progress id="bar"></progress>
+<div class="all">
+<figure><figcaption id="taken"></figcaption><div class="view photo"><div id="photo"></div><span class="mark" style="--w:3.33%"></span></div></figure>
+<div class="grid">
+<figure><figcaption>Before the fire</figcaption><div class="view"><img data-view="natural-before" alt=""><span class="mark" style="--w:2.5%"></span></div></figure>
+<figure><figcaption>Next summer</figcaption><div class="view"><img data-view="natural-after" alt=""><span class="mark" style="--w:2.5%"></span></div></figure>
+<figure><figcaption>Before, infrared</figcaption><div class="view"><img data-view="infrared-before" alt=""><span class="mark" style="--w:2.5%"></span></div></figure>
+<figure><figcaption>Next summer, infrared</figcaption><div class="view"><img data-view="infrared-after" alt=""><span class="mark" style="--w:2.5%"></span></div></figure>
+</div></div>
+<div id="choices"></div>
+<p style="text-align:center"><button id="back">Back (Backspace)</button> <a id="map" target="_blank" rel="noopener noreferrer">Google satellite picture</a> <button id="save">Save the answers</button></p>
+<div class="help">Judge only the ground in the small blue square (10 m). In infrared, living plants are <b>red</b>. Burned ground is grey, green or dark.<br>
+<b>1 Unburned:</b> looks the same in both summers. <b>2 Low:</b> a little less red, most plants alive. <b>3 Moderate:</b> clearly less red, living and dead plants mixed.
+<b>4 High:</b> the red is gone, hardly any plants left. <b>0 Unsure:</b> you cannot tell. It is not counted.<br>
+A sharp photo from before the fire shows only what grew there: forest, bog, rock or water.<br>
+Your answers stay in this browser, so you can stop and go on later. Photo: Esri World Imagery. Other images: Copernicus Sentinel-2.</div>
+</main>
+<script>
+const rows = /*PLACES*/[], NAMES = ["unsure", "unburned", "low", "moderate", "high"], KEY = "terrascan-handcheck-2";
+const $ = (id) => document.getElementById(id);
+const done = JSON.parse(localStorage.getItem(KEY) || "{}");
+let at = Math.max(0, rows.findIndex((r) => !done[r.id]));
+NAMES.forEach((name, i) => { const b = document.createElement("button"); b.textContent = i + " " + name; b.onclick = () => answer(i); $("choices").append(b); });
+/** The map tiles of the sharp photo: 300 m across, the place in the middle, in a box of 650 pixels. */
+function tiles(r) {
+  const ZOOM = 17, BOX = 650, lat = (r.lat * Math.PI) / 180, n = 2 ** ZOOM;
+  const x = ((Number(r.lon) + 180) / 360) * n, y = ((1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2) * n;
+  const size = ((40075016.7 * Math.cos(lat)) / n) * (BOX / 300), reach = BOX / 2 / size, found = [];
+  for (let i = Math.floor(x - reach); i <= Math.floor(x + reach); i++) {
+    for (let j = Math.floor(y - reach); j <= Math.floor(y + reach); j++) {
+      const image = new Image(); image.alt = "";
+      image.style.cssText = `left:${BOX / 2 + (i - x) * size}px;top:${BOX / 2 + (j - y) * size}px;width:${size + 0.5}px;height:${size + 0.5}px`;
+      image.src = `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${ZOOM}/${j}/${i}`;
+      found.push(image);
+    }
+  }
+  return found;
+}
+function show() {
+  const r = rows[at], n = rows.filter((x) => done[x.id]).length;
+  $("title").textContent = "Place " + (at + 1) + " of " + rows.length + (n === rows.length ? ": all done, save the answers" : "");
+  $("bar").max = rows.length; $("bar").value = n;
+  document.querySelectorAll("[data-view]").forEach((i) => { i.src = r.id.padStart(3, "0") + "-" + i.dataset.view + ".jpg"; });
+  $("photo").replaceChildren(...tiles(r));
+  $("taken").textContent = "Sharp photo, " + (r.taken ? r.taken + ", " : "") + r.age;
+  $("taken").className = r.age === "after the fire" ? "" : "warn";
+  $("map").href = "https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=19&center=" + r.lat + "," + r.lon;
+  [...$("choices").children].forEach((b, i) => b.classList.toggle("on", done[r.id] === NAMES[i]));
+  if (rows[at + 1]) tiles(rows[at + 1]);  // loads the next photo early
+}
+function answer(i) { done[rows[at].id] = NAMES[i]; localStorage.setItem(KEY, JSON.stringify(done)); if (at < rows.length - 1) at += 1; show(); }
+function back() { if (at > 0) at -= 1; show(); }
+$("back").onclick = back;
+$("save").onclick = () => { const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["id,checked\n" + rows.map((r) => r.id + "," + (done[r.id] || "")).join("\n") + "\n"], { type: "text/csv" }));
+  a.download = "checked.csv"; a.click(); };
+addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^[0-4]$/.test(e.key)) answer(Number(e.key)); else if (e.key === "Backspace") { e.preventDefault(); back(); } });
+show();
+</script>
+</html>
