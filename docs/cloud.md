@@ -75,7 +75,7 @@ dvc pull
 | Server parameter `azure.extensions` | `POSTGIS` |
 | Server parameter `require_secure_transport` | `on` |
 
-**Check:** the list under Networking has no range that starts with `0.0.0.0`, and every rule has the same start and end address. The rules `apps-` are the same as `outboundIpAddresses` in the JSON view of the API. From a network that is not on the list, a connection must fail.
+**Check:** the list under Networking has no range that starts with `0.0.0.0`, and every rule has the same start and end address. The rules `apps-` are the same as `outboundIpAddresses` in the JSON view of the API. From a network that is not on the list, a connection must fail. To try it without another network, remove the developer's rule, try to connect, and add the same rule back.
 
 ## Container Apps
 
