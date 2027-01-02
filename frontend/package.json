@@ -18,7 +18,7 @@
   "dependencies": {
     "@azure/msal-browser": "~5.32",
     "@fontsource-variable/national-park": "~5.3",
-    "maplibre-gl": "~6.22",
+    "maplibre-gl": "~6.23",
     "react": "~19.3",
     "react-dom": "~19.3",
     "recharts": "~3.11"
@@ -36,14 +36,14 @@
     "@types/jest": "~30.0",
     "@types/react": "~19.3",
     "@types/react-dom": "~19.3",
-    "@vitejs/plugin-react": "~6.3",
+    "@vitejs/plugin-react": "~6.4",
     "eslint": "~10.17",
     "eslint-plugin-react-hooks": "~7.1",
     "globals": "~17.15",
     "jest": "~30.5",
     "jsdom": "~29.1",
     "typescript": "~6.0",
-    "typescript-eslint": "~8.76",
+    "typescript-eslint": "~8.77",
     "vite": "~8.4"
   }
 }
